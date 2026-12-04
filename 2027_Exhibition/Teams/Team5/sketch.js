@@ -1,22 +1,21 @@
 // Reactive Signs 2026
 // Nadja Kovacs / Tamara Bader / Emma Zhang
 //
-// REACTIVE SIGNS – "Multitude" v2. Schwarz-weiß, mit Graustufen für Tiefe.
+// GLASKUGELN – Schwarz-weiß, mit Graustufen für Tiefe.
 //
-//   HINTERGRUND : autonom und ruhig, viele Tiefenschichten, unscharfe ferne Kugeln,
-//                 hauchdünne gerade Linien, Dunst und Vignette für Raumtiefe.
-//   VORDERGRUND : Hier findet die Interaktion statt. Kugeln mit realistischer
-//                 Schattierung, Licht aus der linken oberen Ecke. Jede Person
-//                 zieht Kugeln an. Die Kugeln verhalten sich physikalisch
-//                 (Federn, Trägheit, Abstoßung) und verbinden sich durch gerade Linien.
-//   MOND        : Jede Kugel pulsiert leicht und wird von ihrem eigenen kleinen
-//                 Kügelchen umkreist. Die Bahn ist ganz subtil sichtbar.
-//   VERWANDLUNG : Liegen zwei Monde für einen Moment exakt übereinander, verwandeln
-//                 sich ihre beiden Mutterkugeln für einige Sekunden in ein
-//                 geschwungenes X aus vielen wellenförmigen Parallellinien, pulsieren
-//                 auf und formen sich dann wieder zur Kugel zurück.
+//   HINTERGRUND : kleine, ferne Glaskugeln mit hauchdünnen Linien. Autonom und ruhig.
+//                 Sie erzeugen die konstante Tiefe.
+//   VORDERGRUND : Glaskugeln, Monde und kräftigere Linien sammeln sich nur dort,
+//                 wo sich ein von der Kamera erkannter Punkt bewegt. Mehrere Punkte
+//                 bilden mehrere unabhängige Gebilde.
+//   LICHT       : kommt aus der linken oberen Ecke (Glanzlicht, Schatten, Brennfleck
+//                 im Glas gegenüber der Lichtquelle).
+//   MONDE       : Die größten Kugeln werden von einer kleineren Kugel umkreist.
+//   GRAVUR      : Überlappen sich in seltenen Fällen zwei Monde, erscheint auf den
+//                 beiden Mutterkugeln ein eingraviertes X, das innerhalb von 3 Sekunden
+//                 langsam wieder verschwindet.
 //
-// Tracking: poster.posNormal (0..1). Mehrere Personen: siehe readPeople().
+// Tracking: poster.posNormal (0..1). Mehrere Punkte: siehe readPeople().
 
 // =====================================================================
 //  PARAMETER – hier alles anpassen
@@ -29,157 +28,122 @@ const CFG = {
   SWAP_XY: false,            // X und Y vertauschen
   NEAR_IS_LOW_Y: true,       // true: kleiner Y-Wert der Library = Person nah am Bildschirm
   USER_SMOOTH: 0.12,         // Sekunden, wie träge die Position geglättet wird
-  USER_MATCH_DIST: 0.2,      // Anteil der Bildschirmbreite, um Personen wiederzuerkennen
-  USER_TIMEOUT: 1.5,         // Sekunden bis eine verschwundene Person entfernt wird
+  USER_MATCH_DIST: 0.2,      // Anteil der Bildschirmbreite, um Punkte wiederzuerkennen
+  USER_TIMEOUT: 1.5,         // Sekunden bis ein verschwundener Punkt entfernt wird
   MOVE_THRESHOLD: 0.02,      // Zittern des Trackings ignorieren (Bildhöhen pro Sekunde)
   ACTIVITY_GAIN: 5,          // wie stark Bewegung die Aktivität erhöht
-  ACTIVITY_DECAY: 5.0,       // Sekunden, bis die Aktivität nach Stillstand abklingt
+  ACTIVITY_DECAY: 4.0,       // Sekunden, bis die Aktivität nach Stillstand abklingt
 
   // ---------- Anzahl ----------
-  FG_COUNT: 90,              // Kugeln im Vordergrund (Interaktion)
-  BG_COUNT: 150,             // Kugeln im Hintergrund (Tiefe)
+  FG_COUNT: 110,             // Kugeln im Vordergrund (Interaktion)
+  BG_COUNT: 140,             // Kugeln im Hintergrund (Tiefe)
+  BIG_SHARE: 0.1,            // Anteil der großen Kugeln (nur diese haben einen Mond)
 
   // ---------- Kugelgrößen (Radius) ----------
-  FG_SIZE_SMALL: [5, 9],
-  FG_SIZE_MEDIUM: [10, 16],
-  FG_SIZE_BIG: [20, 30],
-  FG_SHARE_SMALL: 0.55,      // Anteil kleine Kugeln
-  FG_SHARE_MEDIUM: 0.33,     // Anteil mittlere (Rest = große)
-  BG_SIZE: [2, 8],
+  FG_SIZE_SMALL: [4, 8],
+  FG_SIZE_MEDIUM: [9, 14],
+  FG_SIZE_BIG: [20, 28],
+  FG_SHARE_SMALL: 0.6,       // Anteil kleine Kugeln (der Rest nach den großen = mittel)
+  BG_SIZE: [1.5, 5],
 
-  // ---------- Helligkeitsstufen (Graustufen) ----------
-  ALBEDO_LEVELS: [0.38, 0.58, 0.78, 1.0],  // mögliche Helligkeiten einzelner Kugeln
-  BRIGHT_FG: 1.0,
-  BRIGHT_BG: 0.5,
-  MATERIAL_SHARE: [0.45, 0.40, 0.15],      // Perle, matt, glänzend
+  // ---------- Glas ----------
+  GLASS_BODY: 1.0,           // Dichte des Glaskörpers (Rand dichter als Mitte)
+  GLASS_RIM: 1.0,            // Randlicht
+  GLASS_CAUSTIC: 1.0,        // Brennfleck gegenüber der Lichtquelle
+  GLASS_SPECULAR: 1.0,       // Glanzlicht
+  PULSE_AMP: [0.015, 0.04],  // ganz leichtes, unabhängiges Pulsieren
+  PULSE_SPEED: [0.4, 1.0],
 
-  // ---------- Pulsieren (jede Kugel unabhängig) ----------
-  PULSE_AMP: [0.03, 0.07],   // Größenschwankung
-  PULSE_SPEED: [0.5, 1.3],   // rad/s
-  PULSE_BRIGHT: 0.12,        // Helligkeitsschwankung
+  // ---------- Monde ----------
+  MOON_ORBIT: [2.2, 3.0],    // Bahnradius relativ zur Kugel
+  MOON_SIZE: [0.22, 0.3],    // Mondgröße relativ zur Kugel
+  MOON_SPEED: [0.35, 0.8],   // Umlaufgeschwindigkeit (rad/s)
+  MOON_TILT: [0.35, 1.1],    // Neigung der Bahn (rad)
+  ORBIT_ALPHA: 0.09,         // Sichtbarkeit der Mondbahn (ganz subtil, 0 = aus)
 
-  // ---------- Mond und Bahn ----------
-  MOON_ORBIT: [2.0, 3.0],    // Bahnradius relativ zur Kugel
-  MOON_SIZE: [0.14, 0.22],   // Mondgröße relativ zur Kugel
-  MOON_SPEED: [0.5, 1.3],    // Umlaufgeschwindigkeit (rad/s)
-  MOON_BG_CHANCE: 0.5,       // Anteil der Hintergrundkugeln mit Mond
-  MOON_MIN_PX: 1.4,          // Mindestgröße des Monds in Pixeln
-  ORBIT_ALPHA: 0.14,         // Sichtbarkeit der Mondbahn (ganz subtil)
-  ORBIT_SEGMENTS: 48,
-  ORBIT_W: 0.8,
-  ORBIT_BG: false,           // Mondbahnen auch im Hintergrund zeigen
+  // ---------- Gravur ----------
+  ENGRAVE_TIME: 3.0,         // Sekunden, bis das X wieder verschwunden ist
+  ENGRAVE_IN: 0.35,          // Sekunden: Einblenden
+  ENGRAVE_HOLD: 0.5,         // Sekunden: voll sichtbar (danach langsames Verschwinden)
+  HIT_FACTOR: 0.55,          // wie stark sich Monde überlappen müssen (Anteil der Radien)
+  HIT_DEPTH: 0.06,           // max. Tiefenunterschied der beiden Monde
+  ENGRAVE_CHANCE: 0.7,       // Wahrscheinlichkeit bei einem Treffer
+  ENGRAVE_COOLDOWN: 12,      // Sekunden Pause je Kugel
+  ENGRAVE_GAP: 3,            // Sekunden Mindestabstand zwischen zwei Gravuren
+  X_SIZE: 0.62,              // Größe des X relativ zum Kugelradius
+  X_WIDTH: 0.085,            // Furchenbreite
+  X_ROT: [-0.4, 0.4],        // zufällige Drehung (rad)
 
-  // ---------- Tiefe (Perspektive und Schärfe) ----------
-  FOCAL: 900,                // kleiner = stärkere Perspektive
-  FG_Z: [-150, 250],         // Tiefenbereich Vordergrund
-  BG_Z: [450, 5200],         // Tiefenbereich Hintergrund
-  BG_Z_BIAS: 1.3,            // >1 = mehr Kugeln in der Nähe, <1 = mehr in der Ferne
-  USER_Z_NEAR: -180,         // Person nah am Bildschirm: Gebilde kommt nach vorn
-  USER_Z_FAR: 320,           // Person weit weg: Gebilde rückt in die Tiefe
-  FOG_POWER: 0.8,            // wie schnell ferne Kugeln verblassen
-  BG_MIN_ALPHA: 0.06,        // Helligkeit der fernsten Kugeln
-  FOCUS_Z: 60,               // Schärfeebene
-  DOF_RANGE: 1600,           // Abstand von der Schärfeebene bis zur stärksten Unschärfe
-  DOF_GROW: 0.22,            // unscharfe Kugeln werden größer (Bokeh)
-  DOF_DIM: 0.4,              // und leiser
+  // ---------- Tiefe ----------
+  PERSP: 2.4,                // Stärke der Perspektive
+  FG_Z: [0, 0.2],            // Tiefenbereich Vordergrund (0 = nah, 1 = fern)
+  BG_Z: [0.35, 1],           // Tiefenbereich Hintergrund
+  BG_Z_BIAS: 1.2,            // >1 = mehr Kugeln in der Nähe
+  USER_Z_NEAR: -0.04,        // Person nah am Bildschirm: Gebilde kommt nach vorn
+  USER_Z_FAR: 0.18,          // Person weit weg: Gebilde rückt in die Tiefe
+  FOG_POWER: 0.8,
+  FOG_MIN: 0.07,             // Helligkeit der fernsten Kugeln
+  CAM_SWAY: 40,              // sanfter Kameraschwenk des Hintergrunds (px)
+  CAM_SPEED: 0.04,
 
   // ---------- Hintergrund-Atmosphäre ----------
-  HAZE: 0.06,                // heller Dunst in der Tiefe des Raums
-  HAZE_X: 0.5,               // Lage des Dunsts (Anteil Breite/Höhe)
-  HAZE_Y: 0.46,
-  VIGNETTE: 0.6,             // Abdunkeln der Ränder
-  LIGHT_GLOW: 0.09,          // Lichtschein aus der linken oberen Ecke
-  GRAIN: 0.03,               // feines Filmkorn (0 = aus)
+  HAZE: 0.05,                // heller Dunst in der Tiefe
+  VIGNETTE: 0.55,            // Abdunkeln der Ränder
+  LIGHT_GLOW: 0.08,          // Lichtschein aus der linken oberen Ecke
 
   // ---------- Bewegung ----------
-  BG_DRIFT: 45,              // Radius der ruhigen Hintergrundbewegung
-  BG_DRIFT_SPEED: 0.05,      // Tempo der Hintergrundbewegung
-  YAW_AMP: 0.16,             // Kameraschwenk im Hintergrund (Parallaxe), rad
-  PITCH_AMP: 0.06,
-  CAM_SPEED: 0.045,
-  FG_DRIFT: 30,              // Radius der freien Bewegung im Vordergrund
-  FG_DRIFT_SPEED: 0.12,
+  BG_DRIFT: 40,
+  BG_DRIFT_SPEED: 0.05,
+  FG_DRIFT: 28,
+  FG_DRIFT_SPEED: 0.1,
 
   // ---------- Physik (Vordergrund) ----------
-  SPRING_FREE: 1.2,          // Feder zur Ruheposition ohne Person
-  SPRING_USER: 7,            // Feder zur Person
-  DAMPING: 3.2,              // Dämpfung (höher = zäher)
-  MAX_SPEED: 900,            // Höchstgeschwindigkeit
-  USER_DRAG: 2.5,            // Mitreißen durch die Bewegung der Person
-  REPEL_PAD: 2.4,            // Abstand, den Kugeln zueinander halten (x Radien)
-  REPEL_K: 14,               // Stärke der Abstoßung
-  LINK_SPRING: 1.5,          // Linien wirken wie Federn
-  LINK_REST: 0.8,            // Ruhelänge der Federn (Anteil von LINK_DIST_FG)
-  Z_FOLLOW: 3.0,             // wie schnell die Tiefe dem Ziel folgt
+  SPRING_FREE: 1.0,          // Feder zur Ruheposition ohne Person
+  SPRING_USER: 6,            // Feder zur Person
+  DAMPING: 3.4,              // Dämpfung (höher = zäher)
+  MAX_SPEED: 800,
+  USER_DRAG: 2.0,            // Mitreißen durch die Bewegung der Person
+  REPEL_PAD: 2.6,            // Abstand, den Kugeln halten (x Radien); Monde brauchen Platz
+  REPEL_K: 12,
+  LINK_SPRING: 1.2,
+  LINK_REST: 0.8,            // Ruhelänge der Linienfedern (Anteil von LINK_DIST_FG)
+  Z_FOLLOW: 2.5,
 
   // ---------- Interaktion ----------
-  INFLUENCE_RADIUS: 0.36,    // Einflussbereich je Person (Anteil der Bildschirmhöhe)
+  INFLUENCE_RADIUS: 0.42,    // Reichweite je Punkt (Anteil der Bildschirmhöhe)
   CLUSTER_RADIUS: 0.17,      // Größe des Gebildes (Anteil der Bildschirmhöhe)
-  PULL: 0.9,                 // Stärke, mit der Kugeln zur Person gezogen werden
+  PULL: 0.9,                 // Stärke, mit der Kugeln zum Punkt gezogen werden
   FORM_STRENGTH: 0.5,        // 0 = lose Wolke, 1 = klare Spiralarme
-  FORM_ARMS: 3,              // Anzahl der Spiralarme
-  FORM_TWIST: 1.6,           // Windung der Arme
-  SWIRL_SPEED: 0.12,         // Drehung des Gebildes (rad/s)
-  LEAN: 0.3,                 // Neigung je nach Position links/rechts
-  NEAR_SQUEEZE: 0.2,         // Gebilde wird schmaler, wenn die Person nah ist
-  BOOST_GLOW: 0.3,           // Kugeln im Interaktionsbereich leuchten stärker
-  BOOST_SIZE: 0.25,          // und werden größer
+  FORM_ARMS: 3,
+  FORM_TWIST: 1.4,
+  SWIRL_SPEED: 0.1,          // langsame Drehung des Gebildes (rad/s)
+  LEAN: 0.25,
+  NEAR_SQUEEZE: 0.2,
+  IDLE_VIS: 0.18,            // Sichtbarkeit der Vordergrund-Kugeln ohne Bewegung
+  VIS_RATE: 2.0,             // wie schnell sie ein- und ausblenden
+  BOOST_SIZE: 0.12,          // Kugeln im Interaktionsbereich werden leicht größer
 
   // ---------- Linien (gerade) ----------
-  LINK_DIST_FG: 170,         // Reichweite der Verbindungen im Vordergrund
-  LINK_MAX_FG: 3,            // max. Verbindungen je Kugel
-  LINK_Z_TOL_FG: 260,        // max. Tiefenunterschied für eine Verbindung
-  LINK_ALPHA_FG: [0.75, 0.18], // Deckkraft nah -> fern
-  LINK_W_FG: [1.7, 0.8],     // Linienstärke nah -> fern
-  LINK_GLOW: 0.16,           // weicher Schein um die Linien
-  LINK_BOOST_A: 0.2,         // zusätzliche Deckkraft im Interaktionsbereich
-  LINK_BOOST_W: 0.6,         // zusätzliche Stärke im Interaktionsbereich (Faktor)
-  LINK_DIST_BG: 190,         // Reichweite im Hintergrund
+  LINK_DIST_FG: 150,         // Reichweite im Vordergrund
+  LINK_MAX_FG: 3,
+  LINK_Z_TOL_FG: 0.2,
+  LINK_ALPHA_FG: [0.75, 0.2],  // Deckkraft nah -> fern
+  LINK_W_FG: [1.7, 0.8],
+  LINK_GLOW: 0.14,           // weicher Schein um die Linien
+  LINK_BOOST_A: 0.2,
+  LINK_BOOST_W: 0.5,
+  LINK_DIST_BG: 170,         // im Hintergrund: schwächer als bei der Interaktion
   LINK_MAX_BG: 2,
-  LINK_Z_TOL_BG: 600,
-  LINK_ALPHA_BG: 0.16,       // sehr dünn und leise
+  LINK_Z_TOL_BG: 0.3,
+  LINK_ALPHA_BG: 0.12,
   LINK_W_BG: 0.5,
 
   // ---------- Licht und Schatten (Licht oben links) ----------
   LIGHT_X: -0.12,            // Lichtquelle (Anteil der Breite, negativ = außerhalb)
   LIGHT_Y: -0.12,
-  SHADOW_ALPHA: 0.5,
+  SHADOW_ALPHA: 0.4,
   SHADOW_OFFSET: 0.5,        // Versatz des Schattens (x Radius)
-  SHADOW_SCALE: 1.2,
-  SHADOW_BG: false,
-
-  // ---------- Verwandlung Kugel -> X ----------
-  X_HIT_PX: 9,               // so nah müssen sich zwei Monde kommen (px)
-  X_HIT_RADII: 0.7,          // oder: Überdeckung relativ zu den Mondradien
-  X_Z_TOL: 160,              // max. Tiefenunterschied der beiden Monde
-  X_MIN_R: 6,                // Mutterkugeln brauchen mindestens diesen Radius (px)
-  X_CHANCE: 0.6,             // Wahrscheinlichkeit bei einem Treffer
-  X_IDLE_FACTOR: 0.25,       // Faktor, wenn keine Person in der Nähe ist
-  X_COOLDOWN: 8,             // Sekunden Pause nach einer Verwandlung
-  X_MAX_PAIRS: 3,            // max. gleichzeitige Paare
-  X_IN: 0.9,                 // Sekunden: Kugel -> X
-  X_HOLD: 2.6,               // Sekunden: X pulsiert
-  X_OUT: 1.2,                // Sekunden: X -> Kugel
-  X_SIZE_FACTOR: 1.15,       // Größe des X relativ zur Kugel
-  X_LINE_SPACING: 2.6,       // Abstand der Linien (px)
-  X_LINES_MAX: 44,
-  X_ALPHA: 0.9,
-  X_LINE_W: 1.1,
-  X_WAVE_AMP: 0.05,          // Schwung der Linien
-  X_WAVE_FREQ: 6.5,          // Wellen je Linie
-  X_WAVE_PHASE: 0.28,        // Versatz zwischen den Linien (geometrischer Effekt)
-  X_WAVE_SPEED: 1.1,
-  X_PULSE: 0.12,             // Aufpulsieren des X
-  X_PULSE_SPEED: 5,
-  X_ROT: [-0.4, 0.4],        // zufällige Drehung (rad)
-  X_ARM_ANGLE: 0.34,         // Öffnungswinkel der Arme
-  X_CURVE: 0.3,              // Krümmung der Arme
-  X_SWING: 0.07,             // S-Schwung der Arme
-  X_WIDTH: 0.18,             // Armbreite
-  X_TOP: 0.62,               // Länge der oberen (kurzen) Arme
-  X_BOT: 1.0,                // Länge der unteren (langen) Arme
-  FLASH_ALPHA: 0.5,          // kurzes Aufleuchten beim Treffer
-  FLASH_LIFE: 0.45,
+  SHADOW_SCALE: 1.15,
 
   // ---------- Debug ----------
   DEBUG: false
@@ -189,24 +153,24 @@ const CFG = {
 //  Ab hier der Code
 // =====================================================================
 let W, H, K, cx, cy, lightX, lightY;
-let nodes = [], fgNodes = [], bgNodes = [], moonsFG = [];
+let particles = [], fg = [], bg = [], bigs = [];
 let fgLinks = [], bgLinks = [];
-let users = [], flashes = [];
-let SPR = [], shadowSprite, grainCanvas;
-let lastT = 0;
+let users = [];
+let glassSprite, shadowSprite;
+let lastT = 0, lastEngrave = -999;
 const items = [];
 
 const rr = (r) => random(r[0], r[1]);
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const smooth = (v) => { v = clamp01(v); return v * v * (3 - 2 * v); };
-const persp = (z) => CFG.FOCAL / Math.max(1, CFG.FOCAL + z);
-const gray = (v) => `rgb(${v | 0},${v | 0},${v | 0})`;
+const persp = (z) => 1 / (1 + Math.max(-0.5, z) * CFG.PERSP);
+const fogOf = (z) => lerp(1, CFG.FOG_MIN, Math.pow(clamp01(z), CFG.FOG_POWER));
 
 function setup() {
   createPosterCanvas();
   noCursor();
-  randomSeed(7);
-  noiseSeed(7);
+  randomSeed(11);
+  noiseSeed(11);
   readSize();
   makeSprites();
   buildWorld();
@@ -222,191 +186,158 @@ function readSize() {
 }
 
 // ---------------------------------------------------------------------
-//  Sprites: realistisch schattierte Kugeln (Licht oben links)
-//  3 Materialien x 3 Schärfestufen (scharf, weich, Bokeh)
+//  Glaskugel (Licht oben links): dichter Rand, Randlicht, Glanzlicht,
+//  Brennfleck auf der der Lichtquelle gegenüberliegenden Seite
 // ---------------------------------------------------------------------
-function makeSphereSprite(mat, variant) {
-  const S = 192, R = S / 2 - 2, C = S / 2;
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = S;
-  const c = cv.getContext('2d');
+function makeSprites() {
+  const S = 192, R = S / 2 - 3, C = S / 2;
+  glassSprite = document.createElement('canvas');
+  glassSprite.width = glassSprite.height = S;
+  let c = glassSprite.getContext('2d');
   const dx = -Math.SQRT1_2, dy = -Math.SQRT1_2;       // Richtung zum Licht
-  const gloss = [0.35, 0.0, 1.0][mat];                // Perle, matt, glänzend
-  const peak = [250, 222, 255][mat];
-  const spread = [1.6, 1.95, 1.5][mat];
-  const flat = [0, 0.28, 0.55][variant];
-  const feather = [0.03, 0.2, 0.45][variant];
 
-  // Grundschattierung: Diffuslicht mit weichem Übergang zur Schattenseite
-  const hx = C + dx * R * 0.38, hy = C + dy * R * 0.38;
-  const g = c.createRadialGradient(hx, hy, 0, hx, hy, R * spread);
-  g.addColorStop(0, gray(peak));
-  g.addColorStop(0.2, gray(peak * 0.86));
-  g.addColorStop(0.5, gray(peak * 0.5));
-  g.addColorStop(0.78, gray(peak * 0.15));
-  g.addColorStop(1, gray(10));
-  c.fillStyle = g;
+  // Glaskörper: Mitte durchsichtig, Rand dichter (Fresnel)
+  const b = CFG.GLASS_BODY;
+  const body = c.createRadialGradient(C, C, R * 0.15, C, C, R);
+  body.addColorStop(0, `rgba(255,255,255,${0.03 * b})`);
+  body.addColorStop(0.55, `rgba(255,255,255,${0.06 * b})`);
+  body.addColorStop(0.85, `rgba(255,255,255,${0.16 * b})`);
+  body.addColorStop(1, `rgba(255,255,255,${0.34 * b})`);
+  c.fillStyle = body;
   c.beginPath();
   c.arc(C, C, R, 0, Math.PI * 2);
   c.fill();
 
   c.globalCompositeOperation = 'source-atop';
 
-  // zurückgeworfenes Licht am unteren rechten Rand
-  const bx = C - dx * R * 0.9, by = C - dy * R * 0.9;
-  const bg = c.createRadialGradient(bx, by, 0, bx, by, R * 0.85);
-  bg.addColorStop(0, 'rgba(255,255,255,0.18)');
-  bg.addColorStop(1, 'rgba(255,255,255,0)');
-  c.fillStyle = bg;
+  // Brennfleck: das Licht wird durch die Kugel gebündelt, gegenüber der Lichtquelle
+  const fx = C - dx * R * 0.42, fy = C - dy * R * 0.42;
+  const caustic = c.createRadialGradient(fx, fy, 0, fx, fy, R * 0.55);
+  caustic.addColorStop(0, `rgba(255,255,255,${0.5 * CFG.GLASS_CAUSTIC})`);
+  caustic.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = caustic;
   c.fillRect(0, 0, S, S);
 
-  // Glanzpunkt
-  if (gloss > 0) {
-    const sx = C + dx * R * 0.46, sy = C + dy * R * 0.46;
-    const sg = c.createRadialGradient(sx, sy, 0, sx, sy, R * 0.18);
-    sg.addColorStop(0, `rgba(255,255,255,${0.95 * gloss})`);
-    sg.addColorStop(1, 'rgba(255,255,255,0)');
-    c.fillStyle = sg;
-    c.fillRect(0, 0, S, S);
-  }
-
-  // unscharfe Varianten: weniger Kontrast
-  if (flat > 0) {
-    c.fillStyle = `rgba(150,150,150,${flat})`;
-    c.fillRect(0, 0, S, S);
-  }
-
-  // weicher Rand
-  c.globalCompositeOperation = 'destination-in';
-  const m = c.createRadialGradient(C, C, 0, C, C, R);
-  m.addColorStop(0, 'rgba(0,0,0,1)');
-  m.addColorStop(1 - feather, 'rgba(0,0,0,1)');
-  m.addColorStop(1, 'rgba(0,0,0,0)');
-  c.fillStyle = m;
+  // heller Saum am Rand gegenüber dem Licht
+  const ex = C - dx * R, ey = C - dy * R;
+  const crescent = c.createRadialGradient(ex, ey, 0, ex, ey, R * 0.5);
+  crescent.addColorStop(0, `rgba(255,255,255,${0.35 * CFG.GLASS_CAUSTIC})`);
+  crescent.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = crescent;
   c.fillRect(0, 0, S, S);
-  return cv;
-}
 
-function makeSprites() {
-  SPR = [];
-  for (let mat = 0; mat < 3; mat++) {
-    SPR.push([0, 1, 2].map((v) => makeSphereSprite(mat, v)));
-  }
+  // Randlicht: auf der Lichtseite am hellsten
+  const rim = c.createLinearGradient(C + dx * R, C + dy * R, C - dx * R, C - dy * R);
+  rim.addColorStop(0, `rgba(255,255,255,${0.9 * CFG.GLASS_RIM})`);
+  rim.addColorStop(1, `rgba(255,255,255,${0.4 * CFG.GLASS_RIM})`);
+  c.strokeStyle = rim;
+  c.lineWidth = 2.6;
+  c.beginPath();
+  c.arc(C, C, R - 1.3, 0, Math.PI * 2);
+  c.stroke();
 
-  const S = 128;
+  // Glanzlicht (Spiegelung der Lichtquelle) oben links
+  c.save();
+  c.translate(C + dx * R * 0.5, C + dy * R * 0.5);
+  c.rotate(Math.atan2(dy, dx) + Math.PI / 2);
+  c.scale(1, 0.55);
+  const sp = c.createRadialGradient(0, 0, 0, 0, 0, R * 0.22);
+  sp.addColorStop(0, `rgba(255,255,255,${0.95 * CFG.GLASS_SPECULAR})`);
+  sp.addColorStop(0.5, `rgba(255,255,255,${0.35 * CFG.GLASS_SPECULAR})`);
+  sp.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = sp;
+  c.fillRect(-R, -R, R * 2, R * 2);
+  c.restore();
+
+  // Schatten
   shadowSprite = document.createElement('canvas');
-  shadowSprite.width = shadowSprite.height = S;
-  let c = shadowSprite.getContext('2d');
-  const sg = c.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  shadowSprite.width = shadowSprite.height = 128;
+  c = shadowSprite.getContext('2d');
+  const sg = c.createRadialGradient(64, 64, 0, 64, 64, 64);
   sg.addColorStop(0, 'rgba(0,0,0,1)');
   sg.addColorStop(0.6, 'rgba(0,0,0,0.7)');
   sg.addColorStop(1, 'rgba(0,0,0,0)');
   c.fillStyle = sg;
-  c.fillRect(0, 0, S, S);
-
-  // Filmkorn
-  grainCanvas = document.createElement('canvas');
-  grainCanvas.width = grainCanvas.height = 256;
-  c = grainCanvas.getContext('2d');
-  const img = c.createImageData(256, 256);
-  for (let i = 0; i < img.data.length; i += 4) {
-    const v = Math.random() * 255;
-    img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
-    img.data[i + 3] = 255;
-  }
-  c.putImageData(img, 0, 0);
+  c.fillRect(0, 0, 128, 128);
 }
 
 // ---------------------------------------------------------------------
 //  Welt aufbauen
 // ---------------------------------------------------------------------
-function pickMaterial() {
+// Erzeugt eine Kugel. layer: 'bg' (Tiefe) oder 'fg' (Interaktion), big: große Kugel.
+function spawn(layer, big) {
+  const isBg = layer === 'bg';
+  const z = isBg
+    ? lerp(CFG.BG_Z[0], CFG.BG_Z[1], pow(random(), CFG.BG_Z_BIAS))
+    : random(CFG.FG_Z[0], CFG.FG_Z[1]);
+  const s = persp(z);
+  const spread = 1.1 / s;
   const r = random();
-  const s = CFG.MATERIAL_SHARE;
-  return r < s[0] ? 0 : r < s[0] + s[1] ? 1 : 2;
-}
+  const size = (isBg ? rr(CFG.BG_SIZE)
+    : big ? rr(CFG.FG_SIZE_BIG)
+    : r < CFG.FG_SHARE_SMALL ? rr(CFG.FG_SIZE_SMALL)
+    : rr(CFG.FG_SIZE_MEDIUM)) * K;
 
-function createMoon(node) {
-  const m = {
-    parent: node,
-    orbit: node.size * rr(CFG.MOON_ORBIT),
-    speed: rr(CFG.MOON_SPEED) * (random() < 0.5 ? -1 : 1),
-    phase: random(TWO_PI),
-    ca: cos(random(PI)), sa: 0, cb: 0, sb: 0,
-    size: node.size * rr(CFG.MOON_SIZE),
-    px: 0, py: 0, r: 0, wz: node.z
-  };
-  m.sa = Math.sqrt(1 - m.ca * m.ca) * (random() < 0.5 ? -1 : 1);
-  const b = random(TWO_PI);
-  m.cb = cos(b); m.sb = sin(b);
-  node.moon = m;
-  const seg = CFG.ORBIT_SEGMENTS;
-  node.opx = new Float32Array(seg + 1);
-  node.opy = new Float32Array(seg + 1);
-  node.oz = new Float32Array(seg + 1);
-  return m;
-}
-
-function createNode(layer, hx, hy, z, size) {
-  return {
-    layer,
-    hx, hy, hz: z,
-    x: hx, y: hy, z,
-    vx: 0, vy: 0, ax: 0, ay: 0,
-    tx: hx, ty: hy, tz: z, pull: 0,
-    size,
-    seed: random(1000),
+  const p = {
+    layer, big,
+    z, hz: z,
+    hx: random(-W / 2, W / 2) * spread,
+    hy: random(-H / 2, H / 2) * spread,
+    x: 0, y: 0, vx: 0, vy: 0, ax: 0, ay: 0,
+    tx: 0, ty: 0, tz: z, pull: 0, user: null,
+    size, seed: random(1000),
+    vis: isBg ? 1 : CFG.IDLE_VIS,
     boost: 0,
-    albedo: CFG.ALBEDO_LEVELS[floor(random(CFG.ALBEDO_LEVELS.length))],
-    mat: pickMaterial(),
     pAmp: rr(CFG.PULSE_AMP), pSpd: rr(CFG.PULSE_SPEED), pPh: random(TWO_PI),
-    pf: 1, pb: 1,
-    moon: null, opx: null, opy: null, oz: null,
-    morph: null, mm: 0, cd: 0,
-    px: cx, py: cy, s: 1, rd: size, wx: 0, wy: 0, wz: z
+    pf: 1,
+    moon: null, engrave: null, cd: 0,
+    px: cx, py: cy, s: s, rd: size
   };
+  p.x = p.hx; p.y = p.hy;
+
+  if (!isBg) {
+    // Platz im Gebilde: lose Wolke oder Spiralarm
+    const a = random(TWO_PI), rad = sqrt(random());
+    p.cloud = { x: cos(a) * rad, y: sin(a) * rad };
+    const arm = floor(random(CFG.FORM_ARMS));
+    const rs = sqrt(random());
+    p.arm = { r: rs, th: (arm * TWO_PI) / CFG.FORM_ARMS + rs * CFG.FORM_TWIST * PI + randomGaussian() * 0.25 };
+  }
+
+  if (big) {
+    const tilt = rr(CFG.MOON_TILT);
+    p.moon = {
+      orbit: size * rr(CFG.MOON_ORBIT),
+      size: size * rr(CFG.MOON_SIZE),
+      speed: rr(CFG.MOON_SPEED) * (random() < 0.5 ? -1 : 1),
+      phase: random(TWO_PI),
+      tilt, cosT: Math.cos(tilt), sinT: Math.sin(tilt),
+      rot: random(TWO_PI),
+      px: 0, py: 0, r: 1, z: z, depth: 0
+    };
+  }
+  return p;
 }
 
 function buildWorld() {
-  nodes = []; fgNodes = []; bgNodes = []; moonsFG = [];
-
+  particles = []; fg = []; bg = []; bigs = [];
   for (let i = 0; i < CFG.BG_COUNT; i++) {
-    const z = lerp(CFG.BG_Z[0], CFG.BG_Z[1], pow(random(), CFG.BG_Z_BIAS));
-    const sc = (CFG.FOCAL + z) / CFG.FOCAL * 1.12;
-    const n = createNode('bg', random(-W / 2, W / 2) * sc, random(-H / 2, H / 2) * sc, z, rr(CFG.BG_SIZE) * K);
-    if (random() < CFG.MOON_BG_CHANCE) createMoon(n);
-    bgNodes.push(n); nodes.push(n);
+    const p = spawn('bg', false);
+    bg.push(p); particles.push(p);
   }
-
+  const nBig = Math.max(4, Math.round(CFG.FG_COUNT * CFG.BIG_SHARE));
   for (let i = 0; i < CFG.FG_COUNT; i++) {
-    const z = random(CFG.FG_Z[0], CFG.FG_Z[1]);
-    const sc = (CFG.FOCAL + z) / CFG.FOCAL;
-    const r = random();
-    const size = (r < CFG.FG_SHARE_SMALL ? rr(CFG.FG_SIZE_SMALL)
-      : r < CFG.FG_SHARE_SMALL + CFG.FG_SHARE_MEDIUM ? rr(CFG.FG_SIZE_MEDIUM)
-      : rr(CFG.FG_SIZE_BIG)) * K;
-    const n = createNode('fg', random(-W / 2, W / 2) * 1.05 * sc, random(-H / 2, H / 2) * 1.05 * sc, z, size);
-
-    // Platz im Gebilde: lose Wolke oder Spiralarm
-    const a = random(TWO_PI), rad = sqrt(random());
-    n.cloud = { x: cos(a) * rad, y: sin(a) * rad };
-    const arm = floor(random(CFG.FORM_ARMS));
-    const rs = sqrt(random());
-    n.arm = {
-      r: rs,
-      th: (arm * TWO_PI) / CFG.FORM_ARMS + rs * CFG.FORM_TWIST * PI + randomGaussian() * 0.25
-    };
-
-    const m = createMoon(n);
-    fgNodes.push(n); nodes.push(n); moonsFG.push(m);
+    const p = spawn('fg', i < nBig);
+    fg.push(p); particles.push(p);
+    if (p.moon) bigs.push(p);
   }
 }
 
 // ---------------------------------------------------------------------
-//  Personen (Tracking)
+//  Punkte der Kamera (Tracking)
 // ---------------------------------------------------------------------
 // Liefert alle erkannten Punkte als normalisierte Werte 0..1.
-// Falls die Library mehrere Personen als Liste anbietet (hier probiert:
+// Falls die Library mehrere Punkte als Liste anbietet (hier probiert:
 // poster.people / positions / points / tracked / users), werden alle genutzt.
 // Sonst wird der einzelne Punkt poster.posNormal verwendet.
 function readPeople() {
@@ -452,7 +383,7 @@ function updateUsers(dt, t) {
       if (dd < bd) { bd = dd; best = u; }
     }
     if (!best) {
-      best = { x: p.x, y: p.y, tx: p.x, ty: p.y, near, nearT: near, act: 0, seen: t, vx: 0, vy: 0, speed: 0 };
+      best = { x: p.x, y: p.y, tx: p.x, ty: p.y, near, nearT: near, act: 0, seen: t, vx: 0, vy: 0 };
       users.push(best);
     }
     taken.add(best);
@@ -465,15 +396,13 @@ function updateUsers(dt, t) {
     u.x += (u.tx - u.x) * k;
     u.y += (u.ty - u.y) * k;
     u.near += (u.nearT - u.near) * k;
-
     if (dt > 0) {
       u.vx += ((u.x - ox) / dt - u.vx) * 0.2;
       u.vy += ((u.y - oy) / dt - u.vy) * 0.2;
     }
     const speed = dt > 0 ? dist(u.x, u.y, ox, oy) / dt / H : 0;
-    u.speed = Math.max(0, speed - CFG.MOVE_THRESHOLD);
     u.act *= Math.exp(-dt / Math.max(0.001, CFG.ACTIVITY_DECAY));
-    u.act = Math.max(u.act, clamp01(u.speed * CFG.ACTIVITY_GAIN));
+    u.act = Math.max(u.act, clamp01(Math.max(0, speed - CFG.MOVE_THRESHOLD) * CFG.ACTIVITY_GAIN));
   }
   users = users.filter((u) => t - u.seen < CFG.USER_TIMEOUT || u.act > 0.02);
 }
@@ -481,24 +410,24 @@ function updateUsers(dt, t) {
 // ---------------------------------------------------------------------
 //  Bewegung: Hintergrund autonom, Vordergrund physikalisch
 // ---------------------------------------------------------------------
-function updateNodes(dt, t) {
+function updateParticles(dt, t) {
   const infl = CFG.INFLUENCE_RADIUS * H;
 
-  for (const n of bgNodes) {
+  for (const n of bg) {
     const sp = t * CFG.BG_DRIFT_SPEED;
-    const f = 1 + n.hz / 2500;
+    const f = 1 + n.hz;
     n.x = n.hx + (noise(n.seed, sp) - 0.5) * 2 * CFG.BG_DRIFT * f;
     n.y = n.hy + (noise(n.seed + 100, sp) - 0.5) * 2 * CFG.BG_DRIFT * f;
-    n.z = n.hz + (noise(n.seed + 200, sp) - 0.5) * 2 * CFG.BG_DRIFT * 3;
   }
 
-  // Ziele bestimmen
-  for (const n of fgNodes) {
+  // Ziele und Sichtbarkeit
+  for (const n of fg) {
     const sp = t * CFG.FG_DRIFT_SPEED;
     const fx = n.hx + (noise(n.seed, sp) - 0.5) * 2 * CFG.FG_DRIFT;
     const fy = n.hy + (noise(n.seed + 100, sp) - 0.5) * 2 * CFG.FG_DRIFT;
-    const fz = n.hz + (noise(n.seed + 200, sp) - 0.5) * 2 * CFG.FG_DRIFT;
+    const fz = n.hz + (noise(n.seed + 200, sp) - 0.5) * 0.02;
 
+    // der Punkt mit dem stärksten Einfluss auf diese Kugel
     let best = null, bw = 0;
     for (const u of users) {
       if (u.act < 0.02) continue;
@@ -518,12 +447,11 @@ function updateNodes(dt, t) {
       const lean = (u.x / W - 0.5) * 2 * CFG.LEAN;
       // Spiralarme drehen sich differenziell (innen schneller)
       const ang = n.arm.th + (CFG.SWIRL_SPEED * t) / (0.35 + n.arm.r);
-      const armX = cos(ang) * n.arm.r, armY = sin(ang) * n.arm.r;
-      const sx = lerp(n.cloud.x, armX, CFG.FORM_STRENGTH);
-      const sy = lerp(n.cloud.y, armY, CFG.FORM_STRENGTH);
+      const sx = lerp(n.cloud.x, cos(ang) * n.arm.r, CFG.FORM_STRENGTH);
+      const sy = lerp(n.cloud.y, sin(ang) * n.arm.r, CFG.FORM_STRENGTH);
       const ox = sx * cs * squeeze + sy * cs * lean;
       const oy = sy * cs;
-      const zt = lerp(CFG.USER_Z_FAR, CFG.USER_Z_NEAR, u.near) + n.hz * 0.25;
+      const zt = lerp(CFG.USER_Z_FAR, CFG.USER_Z_NEAR, u.near) + n.hz * 0.3;
       const st = persp(zt);
       const pull = smooth(bw * CFG.PULL * 2.2);
       n.tx = lerp(fx, (u.x + ox - cx) / st, pull);
@@ -532,11 +460,15 @@ function updateNodes(dt, t) {
       n.pull = pull;
       n.user = u;
     }
-    n.boost += ((best ? clamp01(bw * 2.2) : 0) - n.boost) * 0.1;
+
+    // Kugeln erscheinen nur dort, wo sich ein Punkt bewegt
+    const visT = CFG.IDLE_VIS + (1 - CFG.IDLE_VIS) * clamp01(bw * 3);
+    n.vis += (visT - n.vis) * (1 - Math.exp(-dt * CFG.VIS_RATE));
+    n.boost += (clamp01(bw * 2.2) - n.boost) * 0.1;
   }
 
   // Kräfte
-  for (const n of fgNodes) {
+  for (const n of fg) {
     const k = lerp(CFG.SPRING_FREE, CFG.SPRING_USER, n.pull);
     n.ax = (n.tx - n.x) * k;
     n.ay = (n.ty - n.y) * k;
@@ -546,15 +478,17 @@ function updateNodes(dt, t) {
     }
   }
 
-  // Abstoßung: Kugeln halten Abstand
-  const nf = fgNodes.length;
+  // Abstoßung: Kugeln (und die Bahnen großer Kugeln) halten Abstand
+  const nf = fg.length;
   for (let i = 0; i < nf; i++) {
-    const a = fgNodes[i];
+    const a = fg[i];
     for (let j = i + 1; j < nf; j++) {
-      const b = fgNodes[j];
-      if (Math.abs(a.z - b.z) > 200) continue;
+      const b = fg[j];
+      if (Math.abs(a.z - b.z) > 0.12) continue;
+      const ra = a.moon ? a.size * 1.5 : a.size;
+      const rb = b.moon ? b.size * 1.5 : b.size;
       const dx = a.x - b.x, dy = a.y - b.y;
-      const minD = (a.size + b.size) * CFG.REPEL_PAD;
+      const minD = (ra + rb) * CFG.REPEL_PAD * 0.8;
       if (Math.abs(dx) > minD || Math.abs(dy) > minD) continue;
       const d = Math.hypot(dx, dy) || 0.01;
       if (d < minD) {
@@ -565,7 +499,7 @@ function updateNodes(dt, t) {
     }
   }
 
-  // Linien wirken wie Federn
+  // Linien wirken wie weiche Federn
   for (const l of fgLinks) {
     const a = l.a, b = l.b;
     const dx = b.x - a.x, dy = b.y - a.y;
@@ -579,7 +513,7 @@ function updateNodes(dt, t) {
   // Integration
   const damp = Math.exp(-CFG.DAMPING * dt);
   const zf = 1 - Math.exp(-dt * CFG.Z_FOLLOW);
-  for (const n of fgNodes) {
+  for (const n of fg) {
     n.vx = (n.vx + n.ax * dt) * damp;
     n.vy = (n.vy + n.ay * dt) * damp;
     const sp = Math.hypot(n.vx, n.vy);
@@ -591,116 +525,60 @@ function updateNodes(dt, t) {
 }
 
 // ---------------------------------------------------------------------
-//  Projektion, Pulsieren, Monde, Verwandlung
+//  Projektion, Pulsieren, Monde
 // ---------------------------------------------------------------------
 function project(dt, t) {
-  const yaw = CFG.YAW_AMP * Math.sin(t * CFG.CAM_SPEED * TWO_PI);
-  const pitch = CFG.PITCH_AMP * Math.sin(t * CFG.CAM_SPEED * TWO_PI * 0.7 + 1);
-  const cyw = Math.cos(yaw), syw = Math.sin(yaw);
-  const cp = Math.cos(pitch), sp = Math.sin(pitch);
-  const zPivot = (CFG.BG_Z[0] + CFG.BG_Z[1]) * 0.3;
-  const seg = CFG.ORBIT_SEGMENTS;
+  const sway = CFG.CAM_SWAY * Math.sin(t * CFG.CAM_SPEED * TWO_PI) * K;
 
-  for (const n of nodes) {
-    let wx = n.x, wy = n.y, wz = n.z;
-    if (n.layer === 'bg') {
-      const dz = wz - zPivot;
-      const x1 = wx * cyw + dz * syw;
-      const z1 = -wx * syw + dz * cyw;
-      const y1 = wy * cp - z1 * sp;
-      const z2 = wy * sp + z1 * cp;
-      wx = x1; wy = y1; wz = z2 + zPivot;
-    }
-    const s = persp(wz);
-    n.s = s; n.wx = wx; n.wy = wy; n.wz = wz;
-    n.px = cx + wx * s;
-    n.py = cy + wy * s;
-
-    // unabhängiges, leichtes Pulsieren
-    const pl = Math.sin(t * n.pSpd + n.pPh);
-    n.pf = 1 + n.pAmp * pl;
-    n.pb = 1 - CFG.PULSE_BRIGHT * (0.5 - 0.5 * pl);
-
-    // Verwandlung: Zustand
-    if (n.morph) {
-      const age = t - n.morph.t0;
-      if (age >= CFG.X_IN + CFG.X_HOLD + CFG.X_OUT) { n.morph = null; n.mm = 0; }
-      else if (age < CFG.X_IN) n.mm = smooth(age / CFG.X_IN);
-      else if (age < CFG.X_IN + CFG.X_HOLD) n.mm = 1;
-      else n.mm = 1 - smooth((age - CFG.X_IN - CFG.X_HOLD) / CFG.X_OUT);
-    } else n.mm = 0;
-
+  for (const n of particles) {
+    const s = persp(n.z);
+    n.s = s;
+    n.px = cx + n.x * s + (n.layer === 'bg' ? sway * (1 - s) : 0);
+    n.py = cy + n.y * s;
+    n.pf = 1 + n.pAmp * Math.sin(t * n.pSpd + n.pPh);
     n.rd = n.size * s * n.pf * (1 + n.boost * CFG.BOOST_SIZE);
 
+    // Gravur: Zustand
+    if (n.engrave && t - n.engrave.t0 >= CFG.ENGRAVE_TIME) n.engrave = null;
+
     const m = n.moon;
-    if (!m) continue;
-    m.phase += m.speed * dt;
-    const orb = m.orbit;
-
-    // Mond
-    {
-      const c = Math.cos(m.phase) * orb, sn = Math.sin(m.phase) * orb;
-      const x0 = c, y0 = sn * m.ca, z0 = sn * m.sa;
-      const mx = wx + x0 * m.cb - y0 * m.sb;
-      const my = wy + x0 * m.sb + y0 * m.cb;
-      const mz = wz + z0;
-      const ms = persp(mz);
-      m.wz = mz;
-      m.px = cx + mx * ms;
-      m.py = cy + my * ms;
-      m.r = Math.max(CFG.MOON_MIN_PX, m.size * ms * (1 + n.boost * CFG.BOOST_SIZE * 0.5));
-    }
-
-    // Mondbahn (nur wenn sichtbar gezeichnet)
-    if (n.layer === 'fg' || CFG.ORBIT_BG) {
-      for (let i = 0; i <= seg; i++) {
-        const ph = (i / seg) * TWO_PI;
-        const c = Math.cos(ph) * orb, sn = Math.sin(ph) * orb;
-        const x0 = c, y0 = sn * m.ca, z0 = sn * m.sa;
-        const mx = wx + x0 * m.cb - y0 * m.sb;
-        const my = wy + x0 * m.sb + y0 * m.cb;
-        const mz = wz + z0;
-        const ms = persp(mz);
-        n.opx[i] = cx + mx * ms;
-        n.opy[i] = cy + my * ms;
-        n.oz[i] = mz;
-      }
+    if (m) {
+      m.phase += m.speed * dt;
+      // Bahn als geneigte Ellipse; Tiefe aus der Neigung
+      const ex = Math.cos(m.phase) * m.orbit;
+      const ey = Math.sin(m.phase) * m.orbit * m.cosT;
+      const cr = Math.cos(m.rot), sr = Math.sin(m.rot);
+      m.depth = Math.sin(m.phase) * m.sinT;          // >0 = vor der Kugel
+      m.px = n.px + (ex * cr - ey * sr) * s;
+      m.py = n.py + (ex * sr + ey * cr) * s;
+      m.r = Math.max(1.2, m.size * s * (1 + 0.18 * m.depth));
+      m.z = n.z - 0.02 * m.depth;
     }
   }
 }
 
-// Zwei Monde liegen exakt übereinander -> beide Mutterkugeln verwandeln sich
+// Zwei Monde überlappen sich (selten) -> beide Mutterkugeln zeigen ein X
 function detectHits(t) {
-  let active = 0;
-  for (const n of fgNodes) if (n.morph) active++;
-  if (active / 2 >= CFG.X_MAX_PAIRS) return;
-
+  if (t - lastEngrave < CFG.ENGRAVE_GAP) return;
   const infl = CFG.INFLUENCE_RADIUS * H;
-  const m = moonsFG;
-  for (let i = 0; i < m.length; i++) {
-    const a = m[i], pa = a.parent;
-    if (pa.morph || pa.cd > t || pa.rd < CFG.X_MIN_R * K) continue;
-    for (let j = i + 1; j < m.length; j++) {
-      const b = m[j], pb = b.parent;
-      if (pb.morph || pb.cd > t || pb.rd < CFG.X_MIN_R * K) continue;
-      const dx = a.px - b.px, dy = a.py - b.py;
-      const lim = Math.max(CFG.X_HIT_PX * K, (a.r + b.r) * CFG.X_HIT_RADII);
+
+  for (let i = 0; i < bigs.length; i++) {
+    const a = bigs[i];
+    if (a.engrave || a.cd > t || a.vis < 0.5) continue;
+    for (let j = i + 1; j < bigs.length; j++) {
+      const b = bigs[j];
+      if (b.engrave || b.cd > t || b.vis < 0.5) continue;
+      const ma = a.moon, mb = b.moon;
+      const dx = ma.px - mb.px, dy = ma.py - mb.py;
+      const lim = (ma.r + mb.r) * CFG.HIT_FACTOR;
       if (dx * dx + dy * dy > lim * lim) continue;
-      if (Math.abs(a.wz - b.wz) > CFG.X_Z_TOL) continue;
+      if (Math.abs(ma.z - mb.z) > CFG.HIT_DEPTH) continue;
+      if (random() > CFG.ENGRAVE_CHANCE) continue;
 
-      const mx = (a.px + b.px) / 2, my = (a.py + b.py) / 2;
-      let near = false;
-      for (const u of users) {
-        if (u.act > 0.05 && dist(mx, my, u.x, u.y) < infl * 1.2) { near = true; break; }
-      }
-      flashes.push({ x: mx, y: my, born: t });
-      if (random() > (near ? CFG.X_CHANCE : CFG.X_CHANCE * CFG.X_IDLE_FACTOR)) continue;
-
-      const seed = random(100);
-      pa.morph = { t0: t, rot: rr(CFG.X_ROT), seed };
-      pb.morph = { t0: t, rot: rr(CFG.X_ROT), seed: seed + 3.1 };
-      const until = t + CFG.X_IN + CFG.X_HOLD + CFG.X_OUT + CFG.X_COOLDOWN;
-      pa.cd = pb.cd = until;
+      a.engrave = { t0: t, rot: rr(CFG.X_ROT) };
+      b.engrave = { t0: t, rot: rr(CFG.X_ROT) };
+      a.cd = b.cd = t + CFG.ENGRAVE_TIME + CFG.ENGRAVE_COOLDOWN;
+      lastEngrave = t;
       return;
     }
   }
@@ -711,39 +589,41 @@ function detectHits(t) {
 // ---------------------------------------------------------------------
 function buildLinks() {
   fgLinks = [];
-  const nf = fgNodes.length;
+  const nf = fg.length;
   const cnt = new Uint8Array(nf);
   const maxF = CFG.LINK_DIST_FG * K;
   for (let i = 0; i < nf; i++) {
-    const a = fgNodes[i];
+    const a = fg[i];
+    if (a.vis < 0.12) continue;
     for (let j = i + 1; j < nf; j++) {
       if (cnt[i] >= CFG.LINK_MAX_FG) break;
       if (cnt[j] >= CFG.LINK_MAX_FG) continue;
-      const b = fgNodes[j];
+      const b = fg[j];
+      if (b.vis < 0.12) continue;
       if (Math.abs(a.px - b.px) > maxF) continue;
-      if (Math.abs(a.wz - b.wz) > CFG.LINK_Z_TOL_FG) continue;
+      if (Math.abs(a.z - b.z) > CFG.LINK_Z_TOL_FG) continue;
       const dd = Math.hypot(a.px - b.px, a.py - b.py);
       if (dd >= maxF || dd < a.rd + b.rd) continue;
-      fgLinks.push({ a, b, d: dd, f: dd / maxF });
+      fgLinks.push({ a, b, f: dd / maxF });
       cnt[i]++; cnt[j]++;
     }
   }
 
   bgLinks = [];
-  const nb = bgNodes.length;
+  const nb = bg.length;
   const cb = new Uint8Array(nb);
   const maxB = CFG.LINK_DIST_BG * K;
   for (let i = 0; i < nb; i++) {
-    const a = bgNodes[i];
+    const a = bg[i];
     for (let j = i + 1; j < nb; j++) {
       if (cb[i] >= CFG.LINK_MAX_BG) break;
       if (cb[j] >= CFG.LINK_MAX_BG) continue;
-      const b = bgNodes[j];
+      const b = bg[j];
       if (Math.abs(a.px - b.px) > maxB) continue;
-      if (Math.abs(a.wz - b.wz) > CFG.LINK_Z_TOL_BG) continue;
+      if (Math.abs(a.z - b.z) > CFG.LINK_Z_TOL_BG) continue;
       const dd = Math.hypot(a.px - b.px, a.py - b.py);
       if (dd >= maxB) continue;
-      bgLinks.push({ a, b, d: dd, f: dd / maxB });
+      bgLinks.push({ a, b, f: dd / maxB });
       cb[i]++; cb[j]++;
     }
   }
@@ -752,17 +632,7 @@ function buildLinks() {
 // ---------------------------------------------------------------------
 //  Zeichnen
 // ---------------------------------------------------------------------
-function fogAlpha(z) {
-  const d = clamp01(z / CFG.BG_Z[1]);
-  return lerp(1, CFG.BG_MIN_ALPHA, Math.pow(d, CFG.FOG_POWER));
-}
-
-function blurOf(z) {
-  const b = clamp01(Math.abs(z - CFG.FOCUS_Z) / CFG.DOF_RANGE);
-  return { b, v: b < 0.22 ? 0 : b < 0.55 ? 1 : 2 };
-}
-
-function drawSphere(ctx, sprite, px, py, r, alpha, shadow) {
+function drawGlass(ctx, px, py, r, alpha, shadow) {
   const lx = lightX - px, ly = lightY - py;
   const ang = Math.atan2(ly, lx);
   if (shadow) {
@@ -775,129 +645,95 @@ function drawSphere(ctx, sprite, px, py, r, alpha, shadow) {
   }
   ctx.save();
   ctx.translate(px, py);
-  ctx.rotate(ang + 0.75 * Math.PI);      // Glanzlicht Richtung Lichtquelle
+  ctx.rotate(ang + 0.75 * Math.PI);      // Glanzlicht zeigt zur Lichtquelle
   ctx.globalAlpha = alpha;
-  ctx.drawImage(sprite, -r, -r, r * 2, r * 2);
+  ctx.drawImage(glassSprite, -r, -r, r * 2, r * 2);
   ctx.restore();
 }
 
-function drawOrbit(ctx, n, front, bright) {
-  const seg = CFG.ORBIT_SEGMENTS;
-  const fog = fogAlpha(n.wz);
-  const al = CFG.ORBIT_ALPHA * fog * bright * (front ? 1 : 0.55) * (1 - 0.8 * n.mm);
-  if (al < 0.004) return;
-  ctx.strokeStyle = `rgba(255,255,255,${al})`;
-  ctx.lineWidth = Math.max(0.4, CFG.ORBIT_W * K * n.s);
-  ctx.beginPath();
-  let pen = false;
-  for (let i = 0; i < seg; i++) {
-    const isFront = (n.oz[i] + n.oz[i + 1]) / 2 < n.wz;
-    if (isFront !== front) { pen = false; continue; }
-    if (!pen) { ctx.moveTo(n.opx[i], n.opy[i]); pen = true; }
-    ctx.lineTo(n.opx[i + 1], n.opy[i + 1]);
-  }
-  ctx.stroke();
-}
+// eingraviertes, geschwungenes X; Furche mit Schatten oben links und Licht unten rechts
+function drawEngraving(ctx, n, alpha) {
+  const e = n.engrave;
+  if (!e) return;
+  const env = e.env;                         // wird in drawLayer gesetzt
+  if (env <= 0.003) return;
 
-// geschwungenes X aus vielen wellenförmigen Parallellinien (an Stelle der Kugel)
-function drawNodeX(ctx, n, t, bright) {
-  const mo = n.morph;
-  if (!mo || n.mm <= 0.003) return;
-  const m = n.mm;
-  const age = t - mo.t0;
-  const pulse = 1 + CFG.X_PULSE * m * Math.sin(age * CFG.X_PULSE_SPEED);
-  const L = Math.max(n.rd * CFG.X_SIZE_FACTOR, 3) * pulse;
-  const A = CFG.X_ARM_ANGLE, tanA = Math.tan(A), cosA = Math.cos(A);
-  const top = CFG.X_TOP, bot = CFG.X_BOT, mid = (bot - top) / 2;
-  const ca = Math.cos(mo.rot), sa = Math.sin(mo.rot);
-  const height = (top + bot) * L;
-  const nLines = Math.min(CFG.X_LINES_MAX, Math.max(10, Math.round(height / (CFG.X_LINE_SPACING * K))));
-  const xScale = smooth(m);
-  const wave = CFG.X_WAVE_AMP * (0.5 + 0.5 * m);
-
-  // Licht von links oben: die beleuchtete Seite des X ist heller
+  const r = n.rd;
+  const L = r * CFG.X_SIZE, w = Math.max(0.8, r * CFG.X_WIDTH);
   let lx = lightX - n.px, ly = lightY - n.py;
   const ll = Math.hypot(lx, ly) || 1;
   lx /= ll; ly /= ll;
-  const a0 = clamp01(m * CFG.X_ALPHA * fogAlpha(n.wz) * bright * (0.7 + 0.3 * n.albedo));
-  const g = ctx.createLinearGradient(n.px + lx * L, n.py + ly * L, n.px - lx * L, n.py - ly * L);
-  g.addColorStop(0, `rgba(255,255,255,${a0})`);
-  g.addColorStop(1, `rgba(255,255,255,${a0 * 0.35})`);
-  ctx.strokeStyle = g;
+  const o = w * 0.5;
 
-  const lw = Math.max(0.6, CFG.X_LINE_W * K * n.s);
-  for (let pass = 0; pass < 2; pass++) {
-    ctx.lineWidth = pass === 0 ? lw : lw * 1.7;
+  const stroke = (ox, oy, style, width) => {
+    ctx.strokeStyle = style;
+    ctx.lineWidth = width;
     ctx.beginPath();
-    for (let i = 0; i < nLines; i++) {
-      const strong = i % 5 === 0;
-      if ((pass === 1) !== strong) continue;
-      const yN = lerp(-top, bot, (i + 0.5) / nLines);
-      const arm = yN > 0 ? bot : top;
-      const r = Math.abs(yN) / arm;
-      const pinch = 0.4 + 0.6 * Math.min(1, Math.abs(yN) / 0.14);
-      const cap = r > 0.82 ? Math.sqrt(Math.max(0, 1 - Math.pow((r - 0.82) / 0.18, 2))) : 1;
-      if (cap < 0.05) continue;
-      const hw = (CFG.X_WIDTH * pinch * cap) / cosA;
-
-      // geschwungene Arme: nach außen gekrümmt plus S-Schwung
-      const xc = yN * tanA * (1 + CFG.X_CURVE * Math.abs(yN)) + CFG.X_SWING * Math.sin(yN * Math.PI);
-      const ax = Math.abs(xc);
-      const ivs = ax < hw ? [[-(ax + hw), ax + hw]] : [[xc - hw, xc + hw], [-xc - hw, -xc + hw]];
-
-      for (const [x0, x1] of ivs) {
-        const c0 = (x0 + x1) / 2, h0 = ((x1 - x0) / 2) * xScale;
-        const steps = Math.max(4, Math.ceil((2 * h0 * L) / 3));
-        for (let s = 0; s <= steps; s++) {
-          const xn = c0 - h0 + (2 * h0 * s) / steps;
-          const w = wave * Math.sin(xn * CFG.X_WAVE_FREQ + i * CFG.X_WAVE_PHASE + t * CFG.X_WAVE_SPEED + mo.seed);
-          const px0 = xn * L;
-          const py0 = (yN - mid + w) * L;
-          const px = n.px + px0 * ca - py0 * sa;
-          const py = n.py + px0 * sa + py0 * ca;
-          if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-        }
-      }
-    }
+    ctx.moveTo(-L + ox, -L + oy);
+    ctx.bezierCurveTo(-L * 0.25 + ox, -L * 0.55 + oy, L * 0.25 + ox, L * 0.55 + oy, L + ox, L + oy);
+    ctx.moveTo(L + ox, -L + oy);
+    ctx.bezierCurveTo(L * 0.25 + ox, -L * 0.55 + oy, -L * 0.25 + ox, L * 0.55 + oy, -L + ox, L + oy);
     ctx.stroke();
-  }
+  };
+
+  ctx.save();
+  ctx.translate(n.px, n.py);
+  ctx.rotate(e.rot);
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.9, 0, TWO_PI);
+  ctx.clip();
+  ctx.lineCap = 'round';
+  const a = env * alpha;
+  // Schattenkante: zur Lichtquelle hin
+  stroke(lx * o, ly * o, `rgba(0,0,0,${0.55 * a})`, w);
+  // mattierter Furchengrund (Glas wirkt hier milchig)
+  stroke(0, 0, `rgba(255,255,255,${0.5 * a})`, w * 0.8);
+  // Lichtkante: von der Lichtquelle weg
+  stroke(-lx * o, -ly * o, `rgba(255,255,255,${0.85 * a})`, w * 0.35);
+  ctx.restore();
 }
 
-function drawLayer(ctx, list, bright, shadow, t) {
+function drawLayer(ctx, list, shadow, t) {
   items.length = 0;
-  const showOrbit = (n) => n.moon && (n.layer === 'fg' || CFG.ORBIT_BG);
-
   for (const n of list) {
-    if (showOrbit(n)) {
-      items.push({ k: 'ob', z: n.wz + 1, n });
-      items.push({ k: 'of', z: n.wz - 1, n });
+    items.push({ k: 's', z: n.z, n });
+    if (n.moon) {
+      items.push({ k: 'o', z: n.z + 0.001, n });
+      items.push({ k: 'm', z: n.moon.z, n });
     }
-    items.push({ k: 's', z: n.wz, n });
-    if (n.mm > 0.003) items.push({ k: 'x', z: n.wz - 0.5, n });
-    if (n.moon) items.push({ k: 'm', z: n.moon.wz, n });
   }
   items.sort((a, b) => b.z - a.z);      // von fern nach nah
 
   for (const it of items) {
     const n = it.n;
-    if (it.k === 'ob') { drawOrbit(ctx, n, false, bright); continue; }
-    if (it.k === 'of') { drawOrbit(ctx, n, true, bright); continue; }
-    if (it.k === 'x') { drawNodeX(ctx, n, t, bright); continue; }
-
-    if (it.k === 's') {
-      const { b, v } = blurOf(n.wz);
-      const r = n.rd * (1 + CFG.DOF_GROW * b) * (1 - 0.12 * n.mm);
-      const al = Math.min(1, fogAlpha(n.wz) * bright * n.albedo * n.pb * (1 + n.boost * CFG.BOOST_GLOW) * (1 - CFG.DOF_DIM * b) * (1 - 0.97 * n.mm));
+    const fog = fogOf(it.z);
+    if (it.k === 'o') {
+      // ganz subtile Mondbahn
+      if (CFG.ORBIT_ALPHA <= 0 || n.vis < 0.05) continue;
+      const m = n.moon;
+      const cr = Math.cos(m.rot), sr = Math.sin(m.rot);
+      ctx.strokeStyle = `rgba(255,255,255,${CFG.ORBIT_ALPHA * fog * n.vis})`;
+      ctx.lineWidth = Math.max(0.4, 0.8 * K * n.s);
+      ctx.beginPath();
+      ctx.ellipse(n.px, n.py, m.orbit * n.s, m.orbit * m.cosT * n.s, m.rot, 0, TWO_PI);
+      ctx.stroke();
+    } else if (it.k === 's') {
+      const al = clamp01(fog * n.vis);
+      const r = n.rd;
       if (r > 0.4 && al > 0.004 && n.px > -r && n.px < W + r && n.py > -r && n.py < H + r) {
-        drawSphere(ctx, SPR[n.mat][v], n.px, n.py, r, al, shadow && n.mm < 0.5);
+        drawGlass(ctx, n.px, n.py, r, al, shadow);
+        if (n.engrave) {
+          const e = n.engrave, age = t - e.t0;
+          const T = CFG.ENGRAVE_TIME, fi = CFG.ENGRAVE_IN, ho = CFG.ENGRAVE_HOLD;
+          e.env = age < fi ? smooth(age / fi) : age < fi + ho ? 1 : 1 - smooth((age - fi - ho) / Math.max(0.01, T - fi - ho));
+          drawEngraving(ctx, n, al);
+        }
       }
     } else {
       const m = n.moon;
-      const { b, v } = blurOf(m.wz);
-      const r = m.r * (1 + CFG.DOF_GROW * b);
-      const al = Math.min(1, fogAlpha(m.wz) * bright * 0.95 * (1 - CFG.DOF_DIM * b));
-      if (r > 0.4 && m.px > -r && m.px < W + r && m.py > -r && m.py < H + r) {
-        drawSphere(ctx, SPR[0][v], m.px, m.py, r, al, false);
+      const al = clamp01(fog * n.vis);
+      if (al > 0.004 && m.px > -m.r && m.px < W + m.r && m.py > -m.r && m.py < H + m.r) {
+        drawGlass(ctx, m.px, m.py, m.r, al, false);
       }
     }
   }
@@ -916,11 +752,10 @@ function drawLinksFG(ctx) {
     const x2 = b.px - ux * b.rd * 0.92, y2 = b.py - uy * b.rd * 0.92;
 
     const boost = Math.max(a.boost, b.boost);
-    const base = clamp01(lerp(CFG.LINK_ALPHA_FG[0], CFG.LINK_ALPHA_FG[1], l.f) + boost * CFG.LINK_BOOST_A) * CFG.BRIGHT_FG;
-    const va = base * fogAlpha(a.wz) * (1 - 0.9 * a.mm);
-    const vb = base * fogAlpha(b.wz) * (1 - 0.9 * b.mm);
-    const sc = (a.s + b.s) / 2;
-    const w = Math.max(0.5, lerp(CFG.LINK_W_FG[0], CFG.LINK_W_FG[1], l.f) * K * sc * (1 + boost * CFG.LINK_BOOST_W));
+    const base = clamp01(lerp(CFG.LINK_ALPHA_FG[0], CFG.LINK_ALPHA_FG[1], l.f) + boost * CFG.LINK_BOOST_A);
+    const va = base * fogOf(a.z) * a.vis;
+    const vb = base * fogOf(b.z) * b.vis;
+    const w = Math.max(0.5, lerp(CFG.LINK_W_FG[0], CFG.LINK_W_FG[1], l.f) * K * ((a.s + b.s) / 2) * (1 + boost * CFG.LINK_BOOST_W));
 
     // weicher Schein
     ctx.strokeStyle = `rgba(255,255,255,${((va + vb) / 2) * CFG.LINK_GLOW})`;
@@ -941,8 +776,7 @@ function drawLinksBG(ctx) {
   ctx.lineCap = 'butt';
   for (const l of bgLinks) {
     const a = l.a, b = l.b;
-    const fog = (fogAlpha(a.wz) + fogAlpha(b.wz)) / 2;
-    const al = CFG.LINK_ALPHA_BG * (1 - l.f) * CFG.BRIGHT_BG * fog * 2.2;
+    const al = CFG.LINK_ALPHA_BG * (1 - l.f) * ((fogOf(a.z) + fogOf(b.z)) / 2) * 2.2;
     if (al < 0.004) continue;
     ctx.strokeStyle = `rgba(255,255,255,${Math.min(1, al)})`;
     ctx.lineWidth = Math.max(0.3, CFG.LINK_W_BG * K * Math.sqrt((a.s + b.s) / 2));
@@ -953,30 +787,15 @@ function drawLinksBG(ctx) {
   }
 }
 
-function drawFlashes(ctx, t) {
-  flashes = flashes.filter((f) => t - f.born < CFG.FLASH_LIFE);
-  for (const f of flashes) {
-    const p = (t - f.born) / CFG.FLASH_LIFE;
-    const R = (10 + 18 * p) * K;
-    const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, R);
-    g.addColorStop(0, `rgba(255,255,255,${CFG.FLASH_ALPHA * (1 - p) * (1 - p)})`);
-    g.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(f.x - R, f.y - R, R * 2, R * 2);
-  }
-}
-
 function drawBackdrop(ctx) {
-  // Dunst in der Tiefe des Raums
   if (CFG.HAZE > 0) {
-    const hx = W * CFG.HAZE_X, hy = H * CFG.HAZE_Y, R = Math.max(W, H) * 0.8;
-    const g = ctx.createRadialGradient(hx, hy, 0, hx, hy, R);
+    const R = Math.max(W, H) * 0.8;
+    const g = ctx.createRadialGradient(cx, cy * 0.92, 0, cx, cy * 0.92, R);
     g.addColorStop(0, `rgba(255,255,255,${CFG.HAZE})`);
     g.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
   }
-  // Lichtschein aus der linken oberen Ecke
   if (CFG.LIGHT_GLOW > 0) {
     const R = Math.max(W, H) * 0.95;
     const g = ctx.createRadialGradient(lightX, lightY, 0, lightX, lightY, R);
@@ -987,26 +806,14 @@ function drawBackdrop(ctx) {
   }
 }
 
-function drawFinish(ctx) {
-  // Vignette: Ränder dunkler -> Raumtiefe
-  if (CFG.VIGNETTE > 0) {
-    const R = Math.hypot(W, H) / 2;
-    const g = ctx.createRadialGradient(cx, cy, R * 0.35, cx, cy, R);
-    g.addColorStop(0, 'rgba(0,0,0,0)');
-    g.addColorStop(1, `rgba(0,0,0,${CFG.VIGNETTE})`);
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
-  }
-  // feines Filmkorn
-  if (CFG.GRAIN > 0 && grainCanvas) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = CFG.GRAIN;
-    ctx.fillStyle = ctx.createPattern(grainCanvas, 'repeat');
-    ctx.translate(-Math.random() * 256, -Math.random() * 256);
-    ctx.fillRect(0, 0, W + 256, H + 256);
-    ctx.restore();
-  }
+function drawVignette(ctx) {
+  if (CFG.VIGNETTE <= 0) return;
+  const R = Math.hypot(W, H) / 2;
+  const g = ctx.createRadialGradient(cx, cy, R * 0.35, cx, cy, R);
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(1, `rgba(0,0,0,${CFG.VIGNETTE})`);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
 }
 
 function draw() {
@@ -1017,28 +824,26 @@ function draw() {
   const ctx = drawingContext;
 
   updateUsers(dt, t);
-  updateNodes(dt, t);
+  updateParticles(dt, t);
   project(dt, t);
   detectHits(t);
   buildLinks();
 
   background(0);
-
   ctx.save();
   ctx.lineJoin = 'round';
 
   drawBackdrop(ctx);
 
-  // Hintergrund: ruhig, dünn, tief
+  // Hintergrund: ruhig, hauchdünn, tief
   drawLinksBG(ctx);
-  drawLayer(ctx, bgNodes, CFG.BRIGHT_BG, CFG.SHADOW_BG, t);
+  drawLayer(ctx, bg, false, t);
 
   // Vordergrund: Interaktion
   drawLinksFG(ctx);
-  drawLayer(ctx, fgNodes, CFG.BRIGHT_FG, true, t);
-  drawFlashes(ctx, t);
+  drawLayer(ctx, fg, true, t);
 
-  drawFinish(ctx);
+  drawVignette(ctx);
   ctx.restore();
 
   if (CFG.DEBUG) {
@@ -1049,6 +854,6 @@ function draw() {
       textSize(14 * K);
       text('act ' + u.act.toFixed(2) + ' near ' + u.near.toFixed(2), u.x + 12 * K, u.y);
     }
-    text('users ' + users.length, 10 * K, 20 * K);
+    text('punkte ' + users.length, 10 * K, 20 * K);
   }
 }
