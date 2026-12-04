@@ -1,222 +1,235 @@
 // Reactive Signs 2026
-// Nadja Kovacs / Tamara Bader / Emma Zhang
+// Nadja Kovacs Kovacs / Tamara Bader / Emma Zhang
+// Verfügbar aus der Poster-Library:
+//   poster.position.x / .y   getrackte Position (Maus als Fallback), in Pixeln
+//   poster.posNormal.x / .y  dasselbe, normalisiert 0..1
+//   poster.vw / poster.vh    1% der Viewport-Breite / -Höhe
+//
+// Schwarz-weißer Warp-Tunnel, sanft und langsam (kein Flackern, kein Pulsieren).
+//
+//  Tracking Y -> Zoom: oben = vorwärts (rein), unten = rückwärts (raus), Mitte = fast Stillstand
+//  Tracking X -> Kamera schiebt nach links/rechts UND die Punkte formen Buchstaben:
+//                links = "X"     rechts = "Y"     Mitte = freier Fluss
+//
+// Font: CaveatBrush-Regular.ttf muss im Projekt liegen.
 
-let ctx;
-let particles;
+let W, H;                      // Canvas-Größe (wird in setup gesetzt)
+let SX = 1, SY = 1;            // Skalierung relativ zum Original (540 x 960)
+const N = 6500;                // Partikel
+const FAR = 2200;
+const NEAR = 12;
+const VMAX = 8;                // maximale Geschwindigkeit (rein und raus, noch moderat)
+const LETTERS = ['X', 'Y'];    // links, rechts
 
-let chromosomeX = 0;
-let chromosomeDepth = 0;
-let middleShadowX = 0;
-let backShadowX = 0;
+let parts = [];
+let targets = [];              // targets[letter] = { x, y }
+let focal;
+let speedNow = 0, mxS = 0, myS = 0, camX = 0;
+let ready = false;
+let calmFactor = 1;            // 0.4 bei "reduzierte Bewegung" im Betriebssystem
+
+// kleine Helfer
+const smoothstep = (t) => t * t * (3 - 2 * t);
+const dz = (v, zone) => {      // Totzone um die Mitte
+  const a = Math.abs(v);
+  return a < zone ? 0 : Math.sign(v) * (a - zone) / (1 - zone);
+};
 
 function setup() {
   createPosterCanvas();
-  ctx = drawingContext;
-  particles = makeParticles();
+  pixelDensity(1);
 
-  background(0);
-  noCursor();
-}
+  W = width;
+  H = height;
+  SX = W / 540;
+  SY = H / 960;
+  focal = H * 0.55;
 
-function draw() {
-  background(0, 50);
-
-  const trackedX = poster.posNormal?.x;
-  const trackedY = poster.posNormal?.y;
-
-  const targetX = Number.isFinite(trackedX)
-    ? constrain(trackedX * 2 - 1, -1, 1)
-    : chromosomeX;
-
-  const targetDepth = Number.isFinite(trackedY)
-    ? constrain(trackedY, 0, 1)
-    : chromosomeDepth;
-
-  const dt = Math.min(deltaTime / 1000, 0.15);
-  const time = millis() / 1000;
-  const follow = (seconds) => 1 - Math.exp(-dt / seconds);
-
-  chromosomeX += (targetX - chromosomeX) * follow(0.055);
-  chromosomeDepth += (targetDepth - chromosomeDepth) * follow(0.2);
-  middleShadowX += (chromosomeX - middleShadowX) * follow(0.43);
-  backShadowX += (middleShadowX - backShadowX) * follow(0.65);
-
-  const progress = constrain((chromosomeDepth - 0.32) / 0.65, 0, 1);
-  const dive = progress * progress * (3 - 2 * progress);
-  const zoom = 1 + 3.4 * dive * dive;
-
-  // Keep the slightly enlarged composition of the original sketch.
-  ctx.save();
-  ctx.translate(width / 2, height / 2);
-  ctx.scale(1.08, 1.08);
-  ctx.translate(-width / 2, -height / 2);
-
-  // Zoom around the crossing point.
-  ctx.save();
-  ctx.translate(width * 0.5, height * 0.416);
-  ctx.scale(zoom, zoom);
-  ctx.translate(-width * 0.5, -height * 0.416);
-
-  ctx.globalAlpha = Math.max(0, 1 - dive * 2.2);
-
-  if (ctx.globalAlpha > 0.001) {
-    const backOffset = backShadowX - chromosomeX;
-    const middleOffset = middleShadowX - chromosomeX;
-
-    if (Math.abs(backOffset) > 0.008) {
-      drawStrands(backShadowX, time, "#616161", 1.5 * backOffset);
-    }
-
-    if (Math.abs(middleOffset) > 0.008) {
-      drawStrands(middleShadowX, time, "#ababab", 1.042 * middleOffset);
-    }
-
-    drawStrands(chromosomeX, time, "#ffffff", 0);
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    calmFactor = 0.4;
   }
 
-  ctx.restore();
-
-  if (dive > 0) {
-    drawParticles(dive, zoom, time);
-  }
-
-  ctx.restore();
+  // Schrift mit der nativen Browser-API laden
+  const face = new FontFace('CaveatBrush', 'url(CaveatBrush-Regular.ttf)');
+  face.load()
+    .then((f) => { document.fonts.add(f); init(); })
+    .catch(() => init());        // Fallback: Standardschrift
 }
 
-// Returns a position as fractions of the current canvas width and height.
-// Both the lines and particles use this shape so they line up during the zoom.
-function strandPoint(arm, u, p, x, time) {
-  const z = chromosomeDepth;
-  const v = u - 0.4;
-  const envelope = Math.pow(Math.sin(Math.PI * u), 0.28);
-  const pinch = 0.24 + 0.76 * Math.min(1, Math.abs(v) * 8);
-  const wave = p * Math.PI * 2 + u * (12 + 3 * z) + x * 1.6 + time * 0.18;
+function init() {
+  for (const ch of LETTERS) targets.push(buildLetter(ch));
+  for (let i = 0; i < N; i++) parts.push(spawn(true, false));
+  ready = true;
+}
 
-  const lowerArm = Math.max(0, v / 0.6);
-  const legAmount = arm * x > 0 ? 0.152 : 0.07333;
-  const legShift = -arm * x * legAmount * lowerArm * lowerArm;
+// ---------- Buchstaben in Zielpunkte umwandeln ----------
+function buildLetter(ch) {
+  const cw = Math.floor(W), chh = Math.floor(H);
+  const cv = document.createElement('canvas');
+  cv.width = cw; cv.height = chh;
+  const c = cv.getContext('2d', { willReadFrequently: true });
+  c.fillStyle = '#000';
+  c.fillRect(0, 0, cw, chh);
+  c.fillStyle = '#fff';
+  c.font = `${H * 0.73}px CaveatBrush, sans-serif`;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText(ch, cw / 2, chh / 2);
+  const data = c.getImageData(0, 0, cw, chh).data;
 
+  const pts = [];
+  let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+  for (let y = 0; y < chh; y += 2) {
+    for (let x = 0; x < cw; x += 2) {
+      if (data[(y * cw + x) * 4] > 128) {
+        pts.push([x, y]);
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  // zentrieren und auf Bildschirmgröße skalieren
+  const bw = max(1, maxX - minX), bh = max(1, maxY - minY);
+  const s = min(W * 0.8 / bw, H * 0.42 / bh);
+  const mx = (minX + maxX) / 2, my = (minY + maxY) / 2;
+
+  const tx = new Float32Array(N), ty = new Float32Array(N);
+  for (let k = 0; k < N; k++) {
+    const q = pts.length ? pts[floor(random(pts.length))] : [mx, my];
+    tx[k] = (q[0] - mx) * s;
+    ty[k] = (q[1] - my) * s;
+  }
+  return { x: tx, y: ty };
+}
+
+// ---------- Partikel ----------
+function spawn(initial, backward) {
+  const side = random() < 0.5 ? -1 : 1;
+  const gap = 6 * SY;
   return {
-    x: 0.5
-      + arm * (0.02333 + Math.abs(v) * 0.59167)
-      + x * 0.08 * Math.sin(u * 5) * arm
-      + envelope * pinch * (
-        (p - 0.5) * (0.09667 + 0.14167 * z)
-        + Math.cos(wave) * (0.03333 + 0.08833 * z)
-      ),
-
-    y: 0.08 + u * 0.84
-      + envelope * Math.sin(wave) * (0.004 + 0.01467 * z)
-      + legShift
+    x: randomGaussian() * 700 * SX,
+    y: side * (gap + pow(random(), 2.2) * 900 * SY),
+    z: initial ? random(NEAR, FAR)
+      : backward ? random(NEAR * 1.5, NEAR * 5)
+      : FAR * random(0.85, 1),
+    big: random() < 0.07,
+    w: random(0.5, 1.4),
+    v: random(0.7, 1.4),
+    ph: random(TWO_PI),
+    d: random(0.5),              // Verzögerung beim Morphen
+    fade: initial ? 1 : 0        // weiches Einblenden, kein Aufpoppen
   };
 }
 
-function drawStrands(x, time, color, offset) {
-  ctx.strokeStyle = color;
+function draw() {
+  background(0);
+  if (!ready) return;
 
-  const shadowShift = 0.08 * Math.tanh(offset);
+  const t = frameCount * 0.01;
+  const ctx = drawingContext;
 
-  for (const arm of [-1, 1]) {
-    for (let strand = 0; strand < 44; strand++) {
-      const p = strand / 43;
-      ctx.beginPath();
+  // --- Getrackte Position -1..1 (ersetzt mouseX / mouseY) ---
+  const nx = constrain(poster.posNormal.x * 2 - 1, -1, 1);
+  const ny = constrain(poster.posNormal.y * 2 - 1, -1, 1);
+  mxS = lerp(mxS, nx, 0.04);
+  myS = lerp(myS, ny, 0.04);
 
-      for (let i = 0; i <= 165; i++) {
-        const u = i / 165;
-        const point = strandPoint(arm, u, p, x, time);
+  // Zoom: oben = vorwärts, unten = rückwärts; stark geglättet
+  const vTarget = -dz(myS, 0.12) * VMAX * calmFactor;
+  speedNow = lerp(speedNow, vTarget, 0.03);
 
-        const shadowWeight =
-          0.2 + 0.8 * Math.pow(Math.abs(u - 0.4) / 0.6, 0.8);
+  // Kamera links/rechts
+  camX = lerp(camX, mxS * 220 * SX, 0.05);
 
-        const px = width * (point.x + shadowShift * shadowWeight);
-        const py = height * point.y;
+  // Buchstaben-Morph: Stärke aus Abstand zur Mitte, Buchstabe aus der Seite
+  const letter = mxS < 0 ? 0 : 1;
+  const m = smoothstep(constrain(map(abs(mxS), 0.25, 0.75, 0, 1), 0, 1));
 
-        if (i === 0) {
-          ctx.moveTo(px, py);
-        } else {
-          ctx.lineTo(px, py);
-        }
+  const cx = W / 2, cy = H / 2;
+
+  // --- Leuchten um den Horizont ---
+  push();
+  translate(cx, cy);
+  scale(1, 0.22);
+  const ga = 1 - 0.6 * m;
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, W * 0.9);
+  g.addColorStop(0, `rgba(255,255,255,${0.30 * ga})`);
+  g.addColorStop(0.25, `rgba(255,255,255,${0.11 * ga})`);
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(-W, -W, W * 2, W * 2);
+  pop();
+
+  // --- dunkles Band ---
+  const bandH = 38 * SY;
+  const band = ctx.createLinearGradient(0, cy - bandH, 0, cy + bandH);
+  band.addColorStop(0, 'rgba(0,0,0,0)');
+  band.addColorStop(0.5, `rgba(0,0,0,${0.92 * (1 - m)})`);
+  band.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = band;
+  ctx.fillRect(0, cy - bandH, W, bandH * 2);
+
+  // --- Partikel ---
+  blendMode(ADD);
+  noFill();
+  const L = targets[letter];
+
+  for (let i = 0; i < N; i++) {
+    const q = parts[i];
+    const sp = speedNow * q.v;
+    const zPrev = q.z + sp * 2.4;   // Streifenlänge folgt der Geschwindigkeit
+    q.z -= sp;
+
+    const sway = sin(t * 2 + q.ph) * 5 * SX;
+    const wx = q.x - camX * 1.5 + sway;
+
+    let sx = cx + wx / q.z * focal;
+    let sy = cy + q.y / q.z * focal;
+    let px = cx + wx / zPrev * focal;
+    let py = cy + q.y / zPrev * focal;
+
+    // Respawn: vorwärts weit hinten, rückwärts nah vorne
+    if (q.z < NEAR) { parts[i] = spawn(false, false); continue; }
+    if (q.z > FAR) { parts[i] = spawn(false, true); continue; }
+    if (speedNow > 0.05 && (sx < -80 || sx > W + 80 || sy < -80 || sy > H + 80)) {
+      parts[i] = spawn(false, false); continue;
+    }
+    q.fade = min(1, q.fade + 0.02);
+
+    // --- Morph in Buchstabe ---
+    const mk = smoothstep(constrain(m * 1.5 - q.d, 0, 1));
+    if (mk > 0.001) {
+      const tx = cx + L.x[i] + sin(t * 1.3 + q.ph) * 1.5;
+      const ty = cy + L.y[i] + cos(t * 1.1 + q.ph * 1.7) * 1.5;
+      sx = lerp(sx, tx, mk); sy = lerp(sy, ty, mk);
+      px = lerp(px, tx, mk); py = lerp(py, ty, mk);
+    }
+
+    const depth = 1 - q.z / FAR;
+    let a = constrain(pow(depth, 2.2) * 330 * q.w + 6, 0, 255);   // ferne Punkte sehr dunkel, nahe hell
+    a = lerp(a, 190, mk) * lerp(q.fade, 1, mk);
+
+    if (q.big) {
+      const r = constrain(300 / q.z * 11, 1, 30) * (1 - 0.7 * mk) * SY;   // nahe Lichtpunkte werden groß
+      if (r > 0.5) {
+        const rg = ctx.createRadialGradient(sx, sy, 0, sx, sy, r);
+        rg.addColorStop(0, `rgba(255,255,255,${a / 255 * 0.8})`);
+        rg.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = rg;
+        ctx.fillRect(sx - r, sy - r, r * 2, r * 2);
       }
-
-      ctx.lineWidth = width * (strand % 9 < 3 ? 0.00317 : 0.00225);
-      ctx.stroke();
+    } else {
+      stroke(255, a * 0.5);
+      strokeWeight(lerp(0.4 + pow(depth, 2) * 3.4 * q.w, 1.6, mk));
+      line(px, py, sx, sy);
     }
   }
+  blendMode(BLEND);
 }
 
-function makeParticles() {
-  const result = [];
-  let seed = 31907;
-
-  function randomUnit() {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  }
-
-  for (const arm of [-1, 1]) {
-    for (let strand = 0; strand < 44; strand++) {
-      for (let i = 0; i < 75; i++) {
-        const u = (i + randomUnit()) / 75;
-        const depth = randomUnit();
-        const dx = (randomUnit() - 0.5) * 1.18333;
-        const dy = (randomUnit() - 0.5) * 0.65333;
-        const sizeSeed = randomUnit();
-
-        result.push({
-          arm,
-          u,
-          p: strand / 43,
-          depth,
-          dx,
-          dy,
-          phase: sizeSeed * Math.PI * 2,
-          size: 0.001 + 0.00383 * Math.pow(sizeSeed, 5)
-        });
-      }
-    }
-  }
-
-  result.sort((a, b) => a.depth - b.depth);
-  return result;
-}
-
-function drawParticles(dive, zoom, time) {
-  const spread = Math.pow(dive, 1.35);
-  ctx.fillStyle = "#ffffff";
-
-  for (const particle of particles) {
-    const { arm, u, p, depth, dx, dy, phase, size } = particle;
-    const point = strandPoint(arm, u, p, chromosomeX, time);
-    const perspective = 1 / (1 - 0.76 * dive * depth);
-
-    const driftX =
-      dx + 0.04333 * Math.sin(time * 0.28 + phase)
-      - chromosomeX * 0.10833 * depth;
-
-    const driftY = dy + 0.02133 * Math.cos(time * 0.24 + phase);
-
-    const px = width * (
-      0.5 + perspective * ((point.x - 0.5) * zoom + spread * driftX)
-    );
-
-    const py = height * (
-      0.416 + perspective * ((point.y - 0.416) * zoom + spread * driftY)
-    );
-
-    const radius = width * size * (
-      0.9 + (0.65 + depth * 1.55) * dive * perspective
-    );
-
-    if (
-      px < -radius || px > width + radius ||
-      py < -radius || py > height + radius
-    ) {
-      continue;
-    }
-
-    ctx.globalAlpha = Math.min(1, dive * 3.5) * (0.22 + 0.78 * depth);
-    ctx.beginPath();
-    ctx.arc(px, py, radius, 0, Math.PI * 2);
-    ctx.fill();
-  }
+function keyPressed() {
+  if (key === 's') saveCanvas('warp', 'png');
 }
