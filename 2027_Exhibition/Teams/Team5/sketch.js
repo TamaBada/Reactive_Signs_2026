@@ -1,346 +1,467 @@
-// Reactive Signs 2026
-// Nadja Kovacs Kovacs / Tamara Bader / Emma Zhang
+// Reactive Signs 2026 / Silver Estuary Kombiniert
 // Verfügbar aus der Poster-Library:
 //   poster.position.x / .y   getrackte Position (Maus als Fallback), in Pixeln
 //   poster.posNormal.x / .y  dasselbe, normalisiert 0..1
 //   poster.vw / poster.vh    1% der Viewport-Breite / -Höhe
 
-let particles = [];
-let deepStars = [];
-let nebulae = [];
-let LINK_DIST = 140;
+const SE_SECONDS = 30;          // Länge der Grundbewegung
+const SE_COUNT = 52000;         // Partikel gesamt
+const SE_WIND_MIN = 1.2;
+const SE_WIND_MAX = 9.8;
+const SE_DEPTH = 2.2;
+const SE_SIZE = 0.95;
+const SE_POINT_SIZE = 1.5;      // Schlichte, feine Granulate
+const SE_BRIGHTNESS = 0.75;
+const SE_SEED = 219;
+const SE_FPS = 30;
+const SE_DENSITY = 1.25;
+const SE_FADE_IN_SECONDS = 3;
+const SE_MAX_FRAME_STEP_MS = 50;
 
-// Multi-Tracking & Autonomie-Zustand
-let prevPoints = [];
-let idleTimer = 0;
-const IDLE_THRESHOLD = 90; // ca. 1.5 Sekunden bis zum autonomen Modus
+// ---------- Formen ----------
+const SE_ARMS_MIN = 2;
+const SE_ARMS_STEPS = 4;
+const SE_DISPERSION = 2.25;
+const SE_SCATTER_DEPTH = 2.25;
+const SE_SMOOTHING = 2.5;
 
-// Imaginäre Lichtquelle oben links
-let lightDir;
+// ---------- Hintergrund ----------
+const SE_BG_FRACTION = 0.28;    // Tiefer Hintergrund (Galaxien, Nebel, Sterne)
+const SE_BG_TONE = 0.45;
+const SE_BG_PARALLAX = 0.09;
+
+let seGL, seProgram, seBuffer, seAttribute;
+let seFadeProgram, seFadeBuffer, seFadeAttribute, seFadeLocation;
+let seElapsed = 0, seLastTime = null;
+let seMX = 0.5, seMY = 0.5;
+let seMouseMoved = false;
+
+const seLocations = {};
+
+const seVertexSource = `
+precision highp float;
+
+attribute vec4 aSeed;
+
+uniform vec2 uSize;
+uniform float uPhase;
+uniform float uWindMin,uWindMax,uDepth,uWidth;
+uniform float uScale,uPoint,uDensity;
+uniform float uArmsFrom,uArmsTo,uTransition;
+uniform float uDispersion,uScatterDepth;
+uniform float uBgFrac,uBgTone,uParallax;
+uniform vec2 uMouse;
+uniform vec2 uView;
+
+varying float vTone;
+
+const float TAU=6.28318530718;
+
+mat3 seRX(float a){
+  float c=cos(a),s=sin(a);
+  return mat3(
+    1.,0.,0.,
+    0.,c,s,
+    0.,-s,c
+  );
+}
+
+mat3 seRY(float a){
+  float c=cos(a),s=sin(a);
+  return mat3(
+    c,0.,-s,
+    0.,1.,0.,
+    s,0.,c
+  );
+}
+
+float seHash(float n){
+  return fract(sin(n*127.1+311.7)*43758.5453);
+}
+
+float seEase(float t){
+  return t*t*t*(t*(t*6.-15.)+10.);
+}
+
+vec3 seArmPosition(float arms,float clock,float wf){
+  float r=sqrt(aSeed.x);
+
+  float wind=mix(
+    uWindMin,uWindMax,
+    .5-.5*cos(clock)
+  );
+
+  float armIndex=floor(aSeed.y*arms);
+  float angle=TAU*armIndex/arms;
+
+  angle+=wind*(1.-r)+.22*sin(clock);
+  angle+=uWidth*(.35+.65*r)*aSeed.z;
+
+  float radius=r*(.84+.12*cos(clock+r*2.));
+
+  vec3 p=vec3(
+    radius*cos(angle),
+    radius*sin(angle),
+    0.
+  );
+
+  p.z=uDepth*r*r*sin(angle*2.+clock)
+    *(.55+.45*sin(clock)*sin(clock));
+
+  p.z+=.035*aSeed.z*(1.-r);
+
+  return p;
+}
+
+void main(){
+  float clock=TAU*uPhase;
+
+  // ---------- Hintergrund (Galaxien, Nebel & ferne Sternen-Schichten) ----------
+  if(aSeed.w<uBgFrac){
+    float k=seHash(aSeed.x*531.7+aSeed.y*97.3+aSeed.z*13.1);
+    float depth01=seHash(aSeed.x*77.7+aSeed.y*191.3+3.1);
+
+    float layer=floor(depth01*3.);
+    float bx=fract(aSeed.x+uPhase*layer)*2.3-1.15;
+    float by=(aSeed.y*2.-1.)*1.1;
+
+    bx+=.02*cos(clock*3.+k*9.);
+    by+=.025*sin(clock*2.+aSeed.z*4.+k*6.);
+
+    vec2 pos=vec2(bx,by);
+    pos-=uMouse*uParallax*(.2+1.6*depth01);
+    pos*=.85+.3*depth01;
+
+    gl_Position=vec4(pos,0.,1.);
+
+    gl_PointSize=max(
+      1.,
+      uPoint*uDensity*(.35+0.9*depth01)*(.6+.7*k)
+    );
+
+    vTone=uBgTone*(.12+.88*depth01)*(.3+.7*k);
+    return;
+  }
+
+  // ---------- Vordergrund: Das interaktive Partikel-Geschehen ----------
+  float wf=clamp(
+    (aSeed.w-uBgFrac)/max(.001,1.-uBgFrac),
+    0.,1.
+  );
+
+  float transition=seEase(clamp(uTransition,0.,1.));
+
+  vec3 fromPosition=seArmPosition(uArmsFrom,clock,wf);
+  vec3 toPosition=seArmPosition(uArmsTo,clock,wf);
+
+  vec3 p=mix(fromPosition,toPosition,transition);
+
+  float scatter=sin(3.14159265359*transition);
+  scatter*=scatter;
+
+  float randomKey=wf*913.7+aSeed.x*173.3+aSeed.y*37.1;
+  float scatterAngle=TAU*seHash(randomKey+2.3);
+  float scatterRadius=sqrt(seHash(randomKey+8.7));
+  float scatterZ=seHash(randomKey+19.2)*2.-1.;
+
+  scatterAngle+=.8*(transition-.5);
+
+  vec3 offset=vec3(
+    cos(scatterAngle)*scatterRadius*uDispersion,
+    sin(scatterAngle)*scatterRadius*uDispersion,
+    scatterZ*uScatterDepth
+  );
+
+  p+=offset*scatter;
+
+  mat3 pose=seRY(.25+.20*sin(clock)+uView.x)
+    *seRX(.68+.23*cos(clock)+uView.y);
+
+  p=pose*p;
+
+  float tilt=-.28;
+  p.xy=mat2(
+    cos(tilt),sin(tilt),
+    -sin(tilt),cos(tilt)
+  )*p.xy;
+
+  vec2 fit=min(uSize.x,uSize.y)/uSize;
+  float depthBound=1.2+abs(uDepth)+abs(uScatterDepth)+abs(uDispersion);
+
+  gl_Position=vec4(
+    p.xy*fit*uScale,
+    -p.z/depthBound*.9,
+    1.
+  );
+
+  float front=smoothstep(
+    -depthBound*.65,
+    depthBound*.65,
+    p.z
+  );
+
+  gl_PointSize=max(
+    1.,
+    uPoint*uDensity*(.7+.6*wf)*(.85+.3*front)
+  );
+
+  vTone=(.18+.82*front)*(.45+.55*wf);
+}
+`;
+
+const seFragmentSource = `
+precision highp float;
+
+uniform float uBrightness;
+varying float vTone;
+
+void main(){
+  // Reines, weiches Granulat (keine 3D-Kugeln, kein Schattenprinzip)
+  vec2 p=gl_PointCoord*2.-1.;
+  float rr=dot(p,p);
+  if(rr>1.0) discard;
+
+  float coverage=1.-smoothstep(0.0,1.0,rr);
+  float energy=clamp(coverage*vTone*uBrightness,0.,1.);
+
+  gl_FragColor=vec4(
+    vec3(.92,.95,1.)*energy,
+    1.
+  );
+}
+`;
+
+const seFadeVertexSource = `
+precision highp float;
+attribute vec2 aPosition;
+void main(){
+  gl_Position=vec4(aPosition,0.,1.);
+}
+`;
+
+const seFadeFragmentSource = `
+precision highp float;
+uniform float uFade;
+void main(){
+  gl_FragColor=vec4(0.,0.,0.,1.-uFade);
+}
+`;
+
+function seReadSize() {
+  return [
+    Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1),
+    Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1)
+  ];
+}
+
+function seCreateProgram(seVertexText, seFragmentText) {
+  let seV = seVertexText;
+  let seF = seFragmentText;
+
+  if (typeof WebGL2RenderingContext !== "undefined" && seGL instanceof WebGL2RenderingContext) {
+    seV = "#version 300 es\n" + seV.replace(/\battribute\b/g, "in").replace(/\bvarying\b/g, "out");
+    seF = "#version 300 es\n" + seF.replace(/\bvarying\b/g, "in").replace("void main()", "out vec4 seOutput;\nvoid main()").replace(/\bgl_FragColor\b/g, "seOutput");
+  }
+
+  const seNewProgram = seGL.createProgram();
+
+  for (const [seType, seSource] of [[seGL.VERTEX_SHADER, seV], [seGL.FRAGMENT_SHADER, seF]]) {
+    const seObject = seGL.createShader(seType);
+    seGL.shaderSource(seObject, seSource);
+    seGL.compileShader(seObject);
+
+    if (!seGL.getShaderParameter(seObject, seGL.COMPILE_STATUS)) {
+      const seError = seGL.getShaderInfoLog(seObject);
+      seGL.deleteShader(seObject);
+      throw new Error(seError);
+    }
+
+    seGL.attachShader(seNewProgram, seObject);
+    seGL.deleteShader(seObject);
+  }
+
+  seGL.linkProgram(seNewProgram);
+  if (!seGL.getProgramParameter(seNewProgram, seGL.LINK_STATUS)) {
+    throw new Error(seGL.getProgramInfoLog(seNewProgram));
+  }
+
+  return seNewProgram;
+}
+
+function seBuild() {
+  seProgram = seCreateProgram(seVertexSource, seFragmentSource);
+  seAttribute = seGL.getAttribLocation(seProgram, "aSeed");
+
+  for (const seName of [
+    "uSize", "uPhase", "uWindMin", "uWindMax", "uDepth", "uWidth",
+    "uScale", "uPoint", "uDensity", "uBrightness", "uArmsFrom", "uArmsTo",
+    "uTransition", "uDispersion", "uScatterDepth", "uBgFrac", "uBgTone",
+    "uParallax", "uMouse", "uView"
+  ]) {
+    seLocations[seName] = seGL.getUniformLocation(seProgram, seName);
+  }
+
+  seFadeProgram = seCreateProgram(seFadeVertexSource, seFadeFragmentSource);
+  seFadeAttribute = seGL.getAttribLocation(seFadeProgram, "aPosition");
+  seFadeLocation = seGL.getUniformLocation(seFadeProgram, "uFade");
+
+  seFadeBuffer = seGL.createBuffer();
+  seGL.bindBuffer(seGL.ARRAY_BUFFER, seFadeBuffer);
+  seGL.bufferData(seGL.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), seGL.STATIC_DRAW);
+}
+
+function seSmoothFade(seValue) {
+  const seT = Math.max(0, Math.min(1, seValue));
+  return seT * seT * (3 - 2 * seT);
+}
+
+function seReadInput() {
+  if (typeof poster !== "undefined" && poster && poster.posNormal) {
+    return [
+      Math.max(0, Math.min(1, poster.posNormal.x)),
+      Math.max(0, Math.min(1, poster.posNormal.y))
+    ];
+  }
+
+  if (mouseX !== 0 || mouseY !== 0) seMouseMoved = true;
+  if (!seMouseMoved) return [0.5, 0.5];
+
+  return [
+    Math.max(0, Math.min(1, mouseX / width)),
+    Math.max(0, Math.min(1, mouseY / height))
+  ];
+}
 
 function setup() {
-  createPosterCanvas();
-  lightDir = createVector(-1, -1).normalize();
+  const seCSS = document.createElement("style");
+  seCSS.textContent = "html,body{margin:0;padding:0;overflow:hidden;background:#000}#seCanvas{position:fixed;inset:0;display:block}";
+  document.head.appendChild(seCSS);
 
-  // 1. Kosmischen Hintergrund erzeugen (Ferne Sterne & Nebel)
-  for (let i = 0; i < 180; i++) {
-    deepStars.push({
-      x: random(width),
-      y: random(height),
-      size: random(0.8, 2.2),
-      brightness: random(80, 200),
-      twinkleSpeed: random(0.02, 0.08),
-      offset: random(TWO_PI)
-    });
+  pixelDensity(Math.min(window.devicePixelRatio || 1, SE_DENSITY));
+
+  const [seW, seH] = seReadSize();
+  const seCanvas = createCanvas(seW, seH, WEBGL);
+  seCanvas.id("seCanvas");
+  frameRate(SE_FPS);
+
+  seGL = drawingContext;
+  seBuild();
+
+  let seState = SE_SEED >>> 0;
+  const seRandom = () => {
+    seState = (Math.imul(seState, 1664525) + 1013904223) >>> 0;
+    return (seState + .5) / 4294967296;
+  };
+
+  const seData = new Float32Array(SE_COUNT * 4);
+  for (let seI = 0; seI < SE_COUNT; seI++) {
+    const seGaussian = Math.sqrt(-2 * Math.log(seRandom())) * Math.cos(Math.PI * 2 * seRandom());
+    seData.set([seRandom(), seRandom(), seGaussian, seRandom()], seI * 4);
   }
 
-  for (let i = 0; i < 6; i++) {
-    nebulae.push({
-      x: random(width),
-      y: random(height),
-      r: random(300, 600),
-      col: color(random(20, 50), random(10, 35), random(60, 110), random(12, 28))
-    });
-  }
+  seBuffer = seGL.createBuffer();
+  seGL.bindBuffer(seGL.ARRAY_BUFFER, seBuffer);
+  seGL.bufferData(seGL.ARRAY_BUFFER, seData, seGL.STATIC_DRAW);
 
-  // 2. Interaktive Vordergrund-Partikel erzeugen
-  for (let i = 0; i < 95; i++) {
-    particles.push(spawn(random(width), random(height)));
-  }
+  seElapsed = 0;
+  seLastTime = null;
 }
 
 function draw() {
-  // Tiefschwarzer Weltraum-Hintergrund
-  background(6, 8, 12);
-
-  // --- A. KOSMISCHER HINTERGRUND (Galaxien, Nebel & ferne Sterne) ---
-  noStroke();
-  for (let neb of nebulae) {
-    fill(neb.col);
-    circle(neb.x, neb.y, neb.r);
+  const [seW, seH] = seReadSize();
+  if (width !== seW || height !== seH) {
+    resizeCanvas(seW, seH, true);
   }
 
-  for (let s of deepStars) {
-    let tw = s.brightness + sin(frameCount * s.twinkleSpeed + s.offset) * 55;
-    fill(tw, constrain(tw, 40, 200));
-    circle(s.x, s.y, s.size);
+  const seNow = performance.now();
+  let seDeltaSec = 0;
+
+  if (seLastTime !== null) {
+    const seDelta = Math.max(0, Math.min(SE_MAX_FRAME_STEP_MS, seNow - seLastTime));
+    seDeltaSec = seDelta * .001;
+    seElapsed += seDeltaSec;
+  }
+  seLastTime = seNow;
+
+  const sePhase = (seElapsed % SE_SECONDS) / SE_SECONDS;
+  const seFade = SE_FADE_IN_SECONDS > 0 ? seSmoothFade(seElapsed / SE_FADE_IN_SECONDS) : 1;
+
+  const [seTX, seTY] = seReadInput();
+  const seK = 1 - Math.exp(-seDeltaSec * SE_SMOOTHING);
+
+  seMX += (seTX - seMX) * seK;
+  seMY += (seTY - seMY) * seK;
+
+  const seA = SE_ARMS_MIN + seMX * SE_ARMS_STEPS;
+  const seArmsFrom = Math.min(SE_ARMS_MIN + SE_ARMS_STEPS - 1, Math.floor(seA));
+  const seArmsTo = seArmsFrom + 1;
+  const seFrac = seA - seArmsFrom;
+
+  const seTransition = Math.max(0, Math.min(1, (seFrac - 0.3) / 0.4));
+
+  const seWindMul = 0.35 + seMY * 1.15;
+  const seWidth = 0.07 + seMY * 0.23;
+  const seViewX = (seMX - 0.5) * 0.35;
+  const seViewY = (seMY - 0.5) * 0.5;
+
+  seGL.viewport(0, 0, seGL.drawingBufferWidth, seGL.drawingBufferHeight);
+
+  seGL.disable(seGL.DEPTH_TEST);
+  seGL.disable(seGL.CULL_FACE);
+  seGL.depthMask(false);
+
+  seGL.enable(seGL.BLEND);
+  seGL.blendEquation(seGL.FUNC_ADD);
+  seGL.blendFunc(seGL.ONE, seGL.ONE_MINUS_SRC_COLOR);
+
+  seGL.clearColor(0, 0, 0, 1);
+  seGL.clear(seGL.COLOR_BUFFER_BIT);
+
+  seGL.useProgram(seProgram);
+  seGL.bindBuffer(seGL.ARRAY_BUFFER, seBuffer);
+  seGL.enableVertexAttribArray(seAttribute);
+  seGL.vertexAttribPointer(seAttribute, 4, seGL.FLOAT, false, 16, 0);
+
+  seGL.uniform2f(seLocations.uSize, seW, seH);
+  seGL.uniform1f(seLocations.uPhase, sePhase);
+  seGL.uniform1f(seLocations.uWindMin, SE_WIND_MIN * seWindMul);
+  seGL.uniform1f(seLocations.uWindMax, SE_WIND_MAX * seWindMul);
+  seGL.uniform1f(seLocations.uDepth, SE_DEPTH);
+  seGL.uniform1f(seLocations.uWidth, seWidth);
+  seGL.uniform1f(seLocations.uScale, SE_SIZE);
+  seGL.uniform1f(seLocations.uPoint, SE_POINT_SIZE);
+  seGL.uniform1f(seLocations.uDensity, seGL.drawingBufferWidth / seW);
+  seGL.uniform1f(seLocations.uBrightness, SE_BRIGHTNESS);
+  seGL.uniform1f(seLocations.uArmsFrom, seArmsFrom);
+  seGL.uniform1f(seLocations.uArmsTo, seArmsTo);
+  seGL.uniform1f(seLocations.uTransition, seTransition);
+  seGL.uniform1f(seLocations.uDispersion, SE_DISPERSION);
+  seGL.uniform1f(seLocations.uScatterDepth, SE_SCATTER_DEPTH);
+  seGL.uniform1f(seLocations.uBgFrac, SE_BG_FRACTION);
+  seGL.uniform1f(seLocations.uBgTone, SE_BG_TONE);
+  seGL.uniform1f(seLocations.uParallax, SE_BG_PARALLAX);
+  seGL.uniform2f(seLocations.uMouse, seMX * 2 - 1, 1 - seMY * 2);
+  seGL.uniform2f(seLocations.uView, seViewX, seViewY);
+
+  seGL.drawArrays(seGL.POINTS, 0, SE_COUNT);
+  seGL.disableVertexAttribArray(seAttribute);
+
+  if (seFade < 1) {
+    seGL.blendFuncSeparate(seGL.SRC_ALPHA, seGL.ONE_MINUS_SRC_ALPHA, seGL.ZERO, seGL.ONE);
+    seGL.useProgram(seFadeProgram);
+    seGL.bindBuffer(seGL.ARRAY_BUFFER, seFadeBuffer);
+    seGL.enableVertexAttribArray(seFadeAttribute);
+    seGL.vertexAttribPointer(seFadeAttribute, 2, seGL.FLOAT, false, 8, 0);
+    seGL.uniform1f(seFadeLocation, seFade);
+    seGL.drawArrays(seGL.TRIANGLES, 0, 3);
+    seGL.disableVertexAttribArray(seFadeAttribute);
   }
 
-  // --- B. KAMERA- & INTERAKTIONS-LOGIK ---
-  let rawPoints = getTrackedPoints();
-  let activeMovers = [];
-
-  for (let i = 0; i < rawPoints.length; i++) {
-    let pt = rawPoints[i];
-    let prev = prevPoints[i] || pt;
-    let speed = dist(pt.x, pt.y, prev.x, prev.y);
-
-    if (speed > 2.0) {
-      activeMovers.push({ x: pt.x, y: pt.y, speed: speed });
-    }
-  }
-  prevPoints = rawPoints.map(p => ({ x: p.x, y: p.y }));
-
-  let isAutonomous = false;
-  if (activeMovers.length > 0) {
-    idleTimer = 0;
-  } else {
-    idleTimer++;
-    if (idleTimer > IDLE_THRESHOLD) {
-      isAutonomous = true;
-    }
-  }
-
-  let time = frameCount * 0.004;
-
-  // Nach Tiefe (z) sortieren für perfekte Staffelung
-  particles.sort((a, b) => a.z - b.z);
-
-  // --- C. PARTIKEL AKTUALISIEREN ---
-  for (let i = particles.length - 1; i >= 0; i--) {
-    let p = particles[i];
-    let depthFactor = map(p.z, 0.3, 1.0, 0.4, 1.0);
-
-    p.vx *= 0.95;
-    p.vy *= 0.95;
-
-    if (isAutonomous) {
-      let angle = noise(p.x * 0.002, p.y * 0.002, time + p.z) * TWO_PI * 2;
-      p.vx += cos(angle) * 0.03 * depthFactor;
-      p.vy += sin(angle) * 0.03 * depthFactor;
-    } else {
-      p.vx += p.baseVx * 0.04 * depthFactor;
-      p.vy += p.baseVy * 0.04 * depthFactor;
-
-      for (let m of activeMovers) {
-        let d = dist(p.x, p.y, m.x, m.y);
-        let influenceRadius = 280 * depthFactor;
-
-        if (d < influenceRadius && d > 1) {
-          let force = map(d, 0, influenceRadius, 0.022, 0) * depthFactor;
-          let dx = (m.x - p.x) / d;
-          let dy = (m.y - p.y) / d;
-
-          p.vx += dx * force * 20;
-          p.vy += dy * force * 20;
-          p.vx += -dy * force * 6;
-          p.vy += dx * force * 6;
-
-          p.interaction = max(p.interaction, map(d, 0, influenceRadius, 1.0, 0.0));
-        }
-      }
-    }
-
-    p.interaction *= 0.92;
-    p.x += p.vx;
-    p.y += p.vy;
-    p.life--;
-
-    if (p.hasMoon) {
-      p.moonAngle += p.moonSpeed;
-      p.moonX = p.x + cos(p.moonAngle) * p.moonOrbit;
-      p.moonY = p.y + sin(p.moonAngle) * p.moonOrbit;
-    }
-
-    if (p.xTimer > 0) p.xTimer--;
-
-    if (p.life <= 0 || p.x < -60 || p.x > width + 60 || p.y < -60 || p.y > height + 60) {
-      Object.assign(p, spawn(random(width), random(height)));
-    }
-  }
-
-  // --- D. MOND-KOLLISIONEN & X-GRAVUR ---
-  checkMoonOverlaps();
-
-  // --- E. VERBINDUNGSLINIEN (Mit doppeltem Kontrast für absolute Klarheit) ---
-  drawCrystalClearConnections();
-
-  // --- F. KUGELN, LICHT/SCHATTEN & MONDE ZEICHNEN ---
-  for (let p of particles) {
-    drawSphereSystem(p);
-  }
-
-  // --- G. NEUE PARTIKEL BEI BEWEGUNG ERZEUGEN ---
-  if (!isAutonomous) {
-    for (let m of activeMovers) {
-      if (random() < 0.4) {
-        particles.push(spawn(m.x + random(-25, 25), m.y + random(-25, 25)));
-        if (particles.length > 160) particles.shift();
-      }
-    }
-  }
+  seGL.disable(seGL.BLEND);
+  seGL.depthMask(true);
 }
 
-// Prüft Mond-Überlappungen
-function checkMoonOverlaps() {
-  for (let i = 0; i < particles.length; i++) {
-    let p1 = particles[i];
-    if (!p1.hasMoon) continue;
-    for (let j = i + 1; j < particles.length; j++) {
-      let p2 = particles[j];
-      if (!p2.hasMoon) continue;
-
-      let dMoons = dist(p1.moonX, p1.moonY, p2.moonX, p2.moonY);
-      if (dMoons < (p1.moonSize + p2.moonSize) * 0.6) {
-        p1.xTimer = 180;
-        p2.xTimer = 180;
-      }
-    }
-  }
-}
-
-// Verbindungslinien mit hohem Kontrast und Kontur für garantierte Sichtbarkeit
-function drawCrystalClearConnections() {
-  for (let i = 0; i < particles.length; i++) {
-    let p = particles[i];
-    for (let j = i + 1; j < particles.length; j++) {
-      let q = particles[j];
-
-      if (abs(p.z - q.z) > 0.4) continue;
-
-      let dq = dist(p.x, p.y, q.x, q.y);
-      let avgZ = (p.z + q.z) * 0.5;
-      let maxDist = LINK_DIST * map(avgZ, 0.3, 1.0, 0.7, 1.1);
-
-      if (dq < maxDist) {
-        let distFade = map(dq, 0, maxDist, 1, 0);
-        let interStrength = max(p.interaction, q.interaction);
-
-        let baseAlpha = map(avgZ, 0.3, 1.0, 15, 45) * distFade;
-        let activeAlpha = interStrength * 170 * distFade;
-        let finalAlpha = constrain(baseAlpha + activeAlpha, 0, 220);
-
-        let weight = map(avgZ, 0.3, 1.0, 0.8, 1.5) + interStrength * 1.2;
-
-        // 1. Dunkler Untergrund-Strich (Schattenkontur für absolute Trennung)
-        strokeWeight(weight + 1.2);
-        stroke(0, finalAlpha * 0.7);
-        line(p.x, p.y, q.x, q.y);
-
-        // 2. Heller Hauptstrich
-        strokeWeight(weight);
-        stroke(240, 245, 255, finalAlpha);
-        line(p.x, p.y, q.x, q.y);
-      }
-    }
-  }
-}
-
-// Zeichnet 3D-Kugel, X und Mond
-function drawSphereSystem(p) {
-  let pulse = 1 + sin(frameCount * 0.04 + p.offset) * 0.07;
-  let radius = p.size * p.z * pulse;
-  let alpha = min(map(p.life, 0, 120, 0, 255), 255) * map(p.z, 0.3, 1.0, 0.5, 1.0);
-
-  // Hauptkugel mit Licht von oben links
-  draw3DSphere(p.x, p.y, radius, p.baseBrightness, p.z, alpha);
-
-  // Eingraviertes X (3 Sekunden Ausblendzeit = 180 Frames)
-  if (p.xTimer > 0) {
-    let xAlpha = map(p.xTimer, 0, 180, 0, 230) * (alpha / 255);
-    let xSize = radius * 0.4;
-
-    push();
-    translate(p.x, p.y);
-    strokeCap(ROUND);
-    strokeWeight(max(1.2, radius * 0.1));
-
-    // Lichtkante unten rechts
-    stroke(255, xAlpha * 0.7);
-    line(-xSize + 0.8, -xSize + 0.8, xSize + 0.8, xSize + 0.8);
-    line(xSize + 0.8, -xSize + 0.8, -xSize + 0.8, xSize + 0.8);
-
-    // Dunkle Kerbe
-    stroke(10, xAlpha);
-    line(-xSize, -xSize, xSize, xSize);
-    line(xSize, -xSize, -xSize, xSize);
-    pop();
-  }
-
-  // Mond
-  if (p.hasMoon) {
-    if (p.interaction > 0.15) {
-      noFill();
-      stroke(255, p.interaction * 30 * p.z);
-      strokeWeight(0.7);
-      circle(p.x, p.y, p.moonOrbit * 2);
-    }
-
-    let dToCenter = dist(p.moonX, p.moonY, p.x, p.y);
-    if (dToCenter < radius) {
-      noStroke();
-      fill(0, 80 * (alpha / 255));
-      circle(p.moonX - lightDir.x * 2, p.moonY - lightDir.y * 2, p.moonSize * p.z);
-    }
-
-    draw3DSphere(p.moonX, p.moonY, p.moonSize * p.z, p.baseBrightness * 0.9, p.z, alpha);
-  }
-}
-
-// Realistisches Shading mit Lichtquelle oben links
-function draw3DSphere(x, y, r, brightness, z, alpha) {
-  push();
-  noStroke();
-
-  // Schlagschatten unten rechts
-  fill(0, alpha * 0.4);
-  circle(x - lightDir.x * r * 0.2, y - lightDir.y * r * 0.2, r * 1.05);
-
-  // Schattenseite
-  fill(brightness * 0.25, alpha);
-  circle(x, y, r);
-
-  // Mittlere Lichtzone
-  fill(brightness * 0.65, alpha * 0.9);
-  circle(x + lightDir.x * r * 0.12, y + lightDir.y * r * 0.12, r * 0.8);
-
-  // Helle Diffus-Zone oben links
-  fill(min(255, brightness * 1.1), alpha * 0.85);
-  circle(x + lightDir.x * r * 0.22, y + lightDir.y * r * 0.22, r * 0.5);
-
-  // Glanzpunkt
-  fill(255, alpha * 0.8 * z);
-  circle(x + lightDir.x * r * 0.3, y + lightDir.y * r * 0.3, r * 0.2);
-
-  pop();
-}
-
-// Tracking-Punkte auslesen
-function getTrackedPoints() {
-  if (typeof poster !== 'undefined') {
-    if (Array.isArray(poster.positions) && poster.positions.length > 0) return poster.positions;
-    if (Array.isArray(poster.points) && poster.points.length > 0) return poster.points;
-    if (poster.position) return [{ x: poster.position.x, y: poster.position.y }];
-  }
-  return [{ x: mouseX, y: mouseY }];
-}
-
-// Partikel-Generator
-function spawn(x, y) {
-  let size = random(7, 24);
-  let z = random(0.3, 1.0);
-  let isLarge = size > 17.5;
-
-  return {
-    x: x,
-    y: y,
-    z: z,
-    baseVx: random(-0.35, 0.35),
-    baseVy: random(-0.35, 0.35),
-    vx: random(-0.35, 0.35),
-    vy: random(-0.35, 0.35),
-    size: size,
-    baseBrightness: random(130, 250),
-    offset: random(TWO_PI),
-    life: random(350, 700),
-    interaction: 0,
-    hasMoon: isLarge,
-    moonOrbit: size * random(1.0, 1.4) * z,
-    moonAngle: random(TWO_PI),
-    moonSpeed: random(0.015, 0.03) * (random() < 0.5 ? 1 : -1),
-    moonSize: size * random(0.22, 0.32),
-    moonX: x,
-    moonY: y,
-    xTimer: 0
-  };
+function windowResized() {
+  const [seW, seH] = seReadSize();
+  resizeCanvas(seW, seH, true);
 }
