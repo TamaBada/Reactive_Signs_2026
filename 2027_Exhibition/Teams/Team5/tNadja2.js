@@ -4,53 +4,83 @@
 //   poster.position.x / .y   getrackte Position (Maus als Fallback), in Pixeln
 //   poster.posNormal.x / .y  dasselbe, normalisiert 0..1
 //   poster.vw / poster.vh    1% der Viewport-Breite / -Höhe
-//   (Optional: poster.positions / poster.points für Multi-Tracking)
 
 let particles = [];
-let LINK_DIST = 135; // Reichweite für Verbindungen
+let deepStars = [];
+let nebulae = [];
+let LINK_DIST = 140;
 
 // Multi-Tracking & Autonomie-Zustand
 let prevPoints = [];
 let idleTimer = 0;
-const IDLE_THRESHOLD = 90; // ca. 1.5 Sekunden bei 60fps bis zum autonomen Modus
+const IDLE_THRESHOLD = 90; // ca. 1.5 Sekunden bis zum autonomen Modus
 
-// Imaginäre Lichtquelle oben links (normalisierter Richtungsvektor)
+// Imaginäre Lichtquelle oben links
 let lightDir;
 
 function setup() {
   createPosterCanvas();
-
-  // Lichtvektor von oben links (-1, -1) normalisieren
   lightDir = createVector(-1, -1).normalize();
 
-  // Initiale Partikel mit Tiefenebene (z) und optionalem Mond erzeugen
+  // 1. Kosmischen Hintergrund erzeugen (Ferne Sterne & Nebel)
+  for (let i = 0; i < 180; i++) {
+    deepStars.push({
+      x: random(width),
+      y: random(height),
+      size: random(0.8, 2.2),
+      brightness: random(80, 200),
+      twinkleSpeed: random(0.02, 0.08),
+      offset: random(TWO_PI)
+    });
+  }
+
+  for (let i = 0; i < 6; i++) {
+    nebulae.push({
+      x: random(width),
+      y: random(height),
+      r: random(300, 600),
+      col: color(random(20, 50), random(10, 35), random(60, 110), random(12, 28))
+    });
+  }
+
+  // 2. Interaktive Vordergrund-Partikel erzeugen
   for (let i = 0; i < 95; i++) {
     particles.push(spawn(random(width), random(height)));
   }
 }
 
 function draw() {
-  // Tiefschwarzer Hintergrund mit leichter Tiefenwirkung
-  background(10);
+  // Tiefschwarzer Weltraum-Hintergrund
+  background(6, 8, 12);
 
-  // 1. Kamera-Punkte auslesen (unterstützt Multi-Tracking falls von der Library geliefert, sonst Einzelpunkt)
+  // --- A. KOSMISCHER HINTERGRUND (Galaxien, Nebel & ferne Sterne) ---
+  noStroke();
+  for (let neb of nebulae) {
+    fill(neb.col);
+    circle(neb.x, neb.y, neb.r);
+  }
+
+  for (let s of deepStars) {
+    let tw = s.brightness + sin(frameCount * s.twinkleSpeed + s.offset) * 55;
+    fill(tw, constrain(tw, 40, 200));
+    circle(s.x, s.y, s.size);
+  }
+
+  // --- B. KAMERA- & INTERAKTIONS-LOGIK ---
   let rawPoints = getTrackedPoints();
   let activeMovers = [];
 
-  // Prüfen, welche Punkte sich tatsächlich bewegen
   for (let i = 0; i < rawPoints.length; i++) {
     let pt = rawPoints[i];
     let prev = prevPoints[i] || pt;
     let speed = dist(pt.x, pt.y, prev.x, prev.y);
 
-    // Schwelle > 2.5px filtert Kamera-Rauschen heraus
-    if (speed > 2.5) {
+    if (speed > 2.0) {
       activeMovers.push({ x: pt.x, y: pt.y, speed: speed });
     }
   }
   prevPoints = rawPoints.map(p => ({ x: p.x, y: p.y }));
 
-  // 2. Autonomer Modus vs. Interaktives Spiel
   let isAutonomous = false;
   if (activeMovers.length > 0) {
     idleTimer = 0;
@@ -61,122 +91,97 @@ function draw() {
     }
   }
 
-  // Sanfte, organische Strömung für den autonomen Zustand (Perlin Noise)
   let time = frameCount * 0.004;
 
-  // Partikel nach Tiefe (z) sortieren, damit vordere Kugeln hintere korrekt überdecken
+  // Nach Tiefe (z) sortieren für perfekte Staffelung
   particles.sort((a, b) => a.z - b.z);
 
-  // 3. Partikel aktualisieren
+  // --- C. PARTIKEL AKTUALISIEREN ---
   for (let i = particles.length - 1; i >= 0; i--) {
     let p = particles[i];
+    let depthFactor = map(p.z, 0.3, 1.0, 0.4, 1.0);
 
-    // Tiefenabhängiger Geschwindigkeitsfaktor (Parallaxe: ferne Kugeln bewegen sich langsamer)
-    let depthFactor = map(p.z, 0.2, 1.0, 0.35, 1.0);
-
-    // Dämpfung für sanfte, harmonische Physik
-    p.vx *= 0.96;
-    p.vy *= 0.96;
+    p.vx *= 0.95;
+    p.vy *= 0.95;
 
     if (isAutonomous) {
-      // Autonome, ruhige Wellenbewegung im Raum
-      let angle = noise(p.x * 0.0025, p.y * 0.0025, time + p.z) * TWO_PI * 2;
-      p.vx += cos(angle) * 0.035 * depthFactor;
-      p.vy += sin(angle) * 0.035 * depthFactor;
+      let angle = noise(p.x * 0.002, p.y * 0.002, time + p.z) * TWO_PI * 2;
+      p.vx += cos(angle) * 0.03 * depthFactor;
+      p.vy += sin(angle) * 0.03 * depthFactor;
     } else {
-      // Interaktive Anziehung auf ALLE aktiv bewegten Kamera-Punkte unabhängig
       p.vx += p.baseVx * 0.04 * depthFactor;
       p.vy += p.baseVy * 0.04 * depthFactor;
 
       for (let m of activeMovers) {
         let d = dist(p.x, p.y, m.x, m.y);
-        let influenceRadius = 260 * depthFactor;
+        let influenceRadius = 280 * depthFactor;
 
         if (d < influenceRadius && d > 1) {
-          // Sanfte harmonische Anziehung + leichte Umlaufbahn-Tendenz (Coriolis-ähnlich)
-          let force = map(d, 0, influenceRadius, 0.018, 0) * depthFactor;
+          let force = map(d, 0, influenceRadius, 0.022, 0) * depthFactor;
           let dx = (m.x - p.x) / d;
           let dy = (m.y - p.y) / d;
 
-          // Anziehung zum Bewegungspunkt
-          p.vx += dx * force * 18;
-          p.vy += dy * force * 18;
+          p.vx += dx * force * 20;
+          p.vy += dy * force * 20;
+          p.vx += -dy * force * 6;
+          p.vy += dx * force * 6;
 
-          // Sanfte tangentiale Komponente für ein harmonisches Musterspiel
-          p.vx += -dy * force * 5;
-          p.vy += dx * force * 5;
-
-          // Interaktions-Intensität für hellere Verbindungslinien merken
           p.interaction = max(p.interaction, map(d, 0, influenceRadius, 1.0, 0.0));
         }
       }
     }
 
-    // Interaktionswert langsam abklingen lassen
     p.interaction *= 0.92;
-
-    // Position aktualisieren
     p.x += p.vx;
     p.y += p.vy;
     p.life--;
 
-    // Mond-Umlaufbahn berechnen (Kepler-ähnlich: näher = schneller)
     if (p.hasMoon) {
       p.moonAngle += p.moonSpeed;
       p.moonX = p.x + cos(p.moonAngle) * p.moonOrbit;
       p.moonY = p.y + sin(p.moonAngle) * p.moonOrbit;
     }
 
-    // Eingraviertes X über 3 Sekunden (180 Frames bei 60fps) ausblenden
-    if (p.xTimer > 0) {
-      p.xTimer--;
-    }
+    if (p.xTimer > 0) p.xTimer--;
 
-    // Sanftes Wrapping oder Recycling an den Rändern
-    if (p.life <= 0 || p.x < -50 || p.x > width + 50 || p.y < -50 || p.y > height + 50) {
+    if (p.life <= 0 || p.x < -60 || p.x > width + 60 || p.y < -60 || p.y > height + 60) {
       Object.assign(p, spawn(random(width), random(height)));
     }
   }
 
-  // 4. Mond-Kollisionen / Überlappungen prüfen
+  // --- D. MOND-KOLLISIONEN & X-GRAVUR ---
   checkMoonOverlaps();
 
-  // 5. Verbindungslinien zeichnen (vor den Kugeln, damit Kugeln plastisch darüber liegen)
-  drawConnections();
+  // --- E. VERBINDUNGSLINIEN (Mit doppeltem Kontrast für absolute Klarheit) ---
+  drawCrystalClearConnections();
 
-  // 6. Kugeln, Licht/Schatten, Monde und eingravierte X zeichnen
+  // --- F. KUGELN, LICHT/SCHATTEN & MONDE ZEICHNEN ---
   for (let p of particles) {
     drawSphereSystem(p);
   }
 
-  // 7. Neue Partikel an den aktiv bewegten Kamera-Punkten erzeugen
+  // --- G. NEUE PARTIKEL BEI BEWEGUNG ERZEUGEN ---
   if (!isAutonomous) {
     for (let m of activeMovers) {
-      if (random() < 0.45) { // Kontrollierte Erzeugungsrate für Harmonie
+      if (random() < 0.4) {
         particles.push(spawn(m.x + random(-25, 25), m.y + random(-25, 25)));
-        if (particles.length > 150) {
-          particles.shift();
-        }
+        if (particles.length > 160) particles.shift();
       }
     }
   }
 }
 
-// Prüft, ob sich zwei Monde verschiedener Kugeln überlappen
+// Prüft Mond-Überlappungen
 function checkMoonOverlaps() {
   for (let i = 0; i < particles.length; i++) {
     let p1 = particles[i];
     if (!p1.hasMoon) continue;
-
     for (let j = i + 1; j < particles.length; j++) {
       let p2 = particles[j];
       if (!p2.hasMoon) continue;
 
       let dMoons = dist(p1.moonX, p1.moonY, p2.moonX, p2.moonY);
-      let minDist = (p1.moonSize + p2.moonSize) * 0.55;
-
-      // Wenn sich die beiden Monde überlappen -> X in beiden Zentren aktivieren (3 Sekunden = 180 Frames)
-      if (dMoons < minDist) {
+      if (dMoons < (p1.moonSize + p2.moonSize) * 0.6) {
         p1.xTimer = 180;
         p2.xTimer = 180;
       }
@@ -184,172 +189,158 @@ function checkMoonOverlaps() {
   }
 }
 
-// Zeichnet die Verbindungslinien mit Tiefenwirkung und Interaktions-Verstärkung
-function drawConnections() {
+// Verbindungslinien mit hohem Kontrast und Kontur für garantierte Sichtbarkeit
+function drawCrystalClearConnections() {
   for (let i = 0; i < particles.length; i++) {
     let p = particles[i];
     for (let j = i + 1; j < particles.length; j++) {
       let q = particles[j];
 
-      // Nur Partikel in ähnlicher Tiefenebene verbinden verstärkt den 3D-Raumeindruck
-      if (abs(p.z - q.z) > 0.35) continue;
+      if (abs(p.z - q.z) > 0.4) continue;
 
       let dq = dist(p.x, p.y, q.x, q.y);
       let avgZ = (p.z + q.z) * 0.5;
-      let maxDist = LINK_DIST * map(avgZ, 0.2, 1.0, 0.65, 1.15);
+      let maxDist = LINK_DIST * map(avgZ, 0.3, 1.0, 0.7, 1.1);
 
       if (dq < maxDist) {
         let distFade = map(dq, 0, maxDist, 1, 0);
         let interStrength = max(p.interaction, q.interaction);
 
-        // Hintergrundlinien sind dezent & tiefengestaffelt; bei Interaktion deutlich stärker
-        let baseAlpha = map(avgZ, 0.2, 1.0, 12, 38) * distFade;
-        let activeAlpha = interStrength * 140 * distFade;
-        let finalAlpha = constrain(baseAlpha + activeAlpha, 0, 200);
+        let baseAlpha = map(avgZ, 0.3, 1.0, 15, 45) * distFade;
+        let activeAlpha = interStrength * 170 * distFade;
+        let finalAlpha = constrain(baseAlpha + activeAlpha, 0, 220);
 
-        let weight = map(avgZ, 0.2, 1.0, 0.5, 1.2) + interStrength * 1.1;
+        let weight = map(avgZ, 0.3, 1.0, 0.8, 1.5) + interStrength * 1.2;
 
+        // 1. Dunkler Untergrund-Strich (Schattenkontur für absolute Trennung)
+        strokeWeight(weight + 1.2);
+        stroke(0, finalAlpha * 0.7);
+        line(p.x, p.y, q.x, q.y);
+
+        // 2. Heller Hauptstrich
         strokeWeight(weight);
-        stroke(235, 240, 255, finalAlpha);
+        stroke(240, 245, 255, finalAlpha);
         line(p.x, p.y, q.x, q.y);
       }
     }
   }
 }
 
-// Zeichnet eine 3D-Kugel mit Licht von oben links, Schatten, eingraviertem X und Mond
+// Zeichnet 3D-Kugel, X und Mond
 function drawSphereSystem(p) {
-  let pulse = 1 + sin(frameCount * 0.04 + p.offset) * 0.08;
+  let pulse = 1 + sin(frameCount * 0.04 + p.offset) * 0.07;
   let radius = p.size * p.z * pulse;
-  let alpha = min(map(p.life, 0, 120, 0, 255), 255) * map(p.z, 0.2, 1.0, 0.45, 1.0);
+  let alpha = min(map(p.life, 0, 120, 0, 255), 255) * map(p.z, 0.3, 1.0, 0.5, 1.0);
 
-  // --- 1. HAUPTKUGEL (3D-Shading mit Licht von oben links) ---
+  // Hauptkugel mit Licht von oben links
   draw3DSphere(p.x, p.y, radius, p.baseBrightness, p.z, alpha);
 
-  // --- 2. EINGRAVIERTES X (falls aktiv, verblasst über 3 Sekunden) ---
+  // Eingraviertes X (3 Sekunden Ausblendzeit = 180 Frames)
   if (p.xTimer > 0) {
-    let xAlpha = map(p.xTimer, 0, 180, 0, 220) * (alpha / 255);
-    let xSize = radius * 0.42;
+    let xAlpha = map(p.xTimer, 0, 180, 0, 230) * (alpha / 255);
+    let xSize = radius * 0.4;
 
     push();
     translate(p.x, p.y);
-    // Gravur-Effekt: dunkle Kerbe + feine helle Lichtkante unten rechts
     strokeCap(ROUND);
-    strokeWeight(max(1.2, radius * 0.11));
+    strokeWeight(max(1.2, radius * 0.1));
 
-    // Helle Lichtkante der Gravur (unten rechts fängt das Licht von oben links)
-    stroke(255, xAlpha * 0.65);
+    // Lichtkante unten rechts
+    stroke(255, xAlpha * 0.7);
     line(-xSize + 0.8, -xSize + 0.8, xSize + 0.8, xSize + 0.8);
     line(xSize + 0.8, -xSize + 0.8, -xSize + 0.8, xSize + 0.8);
 
-    // Dunkle Vertiefung der Gravur
-    stroke(15, xAlpha);
+    // Dunkle Kerbe
+    stroke(10, xAlpha);
     line(-xSize, -xSize, xSize, xSize);
     line(xSize, -xSize, -xSize, xSize);
     pop();
   }
 
-  // --- 3. MOND (falls vorhanden) ---
+  // Mond
   if (p.hasMoon) {
-    // Subtile Umlaufbahn-Andeutung bei Interaktion
     if (p.interaction > 0.15) {
       noFill();
-      stroke(255, p.interaction * 25 * p.z);
-      strokeWeight(0.6);
+      stroke(255, p.interaction * 30 * p.z);
+      strokeWeight(0.7);
       circle(p.x, p.y, p.moonOrbit * 2);
     }
 
-    // Dezenter Schlagschatten des Mondes, falls er vor der Hauptkugel vorbeizieht
     let dToCenter = dist(p.moonX, p.moonY, p.x, p.y);
     if (dToCenter < radius) {
       noStroke();
-      fill(0, 70 * (alpha / 255));
+      fill(0, 80 * (alpha / 255));
       circle(p.moonX - lightDir.x * 2, p.moonY - lightDir.y * 2, p.moonSize * p.z);
     }
 
-    // Der Mond selbst als kleine 3D-Kugel
-    draw3DSphere(p.moonX, p.moonY, p.moonSize * p.z, p.baseBrightness * 0.95, p.z, alpha);
+    draw3DSphere(p.moonX, p.moonY, p.moonSize * p.z, p.baseBrightness * 0.9, p.z, alpha);
   }
 }
 
-// Rendert eine realistisch schattierte Kugel (Lichtquelle oben links)
+// Realistisches Shading mit Lichtquelle oben links
 function draw3DSphere(x, y, r, brightness, z, alpha) {
   push();
   noStroke();
 
-  // Weicher Umgebungsschatten unten rechts (entgegen dem Licht)
-  fill(0, alpha * 0.35);
-  circle(x - lightDir.x * r * 0.22, y - lightDir.y * r * 0.22, r * 1.05);
+  // Schlagschatten unten rechts
+  fill(0, alpha * 0.4);
+  circle(x - lightDir.x * r * 0.2, y - lightDir.y * r * 0.2, r * 1.05);
 
-  // Schattenseite der Kugel (Basiskörper)
-  let darkTone = brightness * 0.28 * map(z, 0.2, 1.0, 0.6, 1.0);
-  fill(darkTone, alpha);
+  // Schattenseite
+  fill(brightness * 0.25, alpha);
   circle(x, y, r);
 
-  // Mittlere Lichtzone (verschoben Richtung oben links)
-  let midTone = brightness * 0.65 * map(z, 0.2, 1.0, 0.7, 1.0);
-  fill(midTone, alpha * 0.9);
-  circle(x + lightDir.x * r * 0.14, y + lightDir.y * r * 0.14, r * 0.82);
+  // Mittlere Lichtzone
+  fill(brightness * 0.65, alpha * 0.9);
+  circle(x + lightDir.x * r * 0.12, y + lightDir.y * r * 0.12, r * 0.8);
 
-  // Heller Diffus-Bereich oben links
-  let lightTone = min(255, brightness * 1.05);
-  fill(lightTone, alpha * 0.85);
-  circle(x + lightDir.x * r * 0.24, y + lightDir.y * r * 0.24, r * 0.52);
+  // Helle Diffus-Zone oben links
+  fill(min(255, brightness * 1.1), alpha * 0.85);
+  circle(x + lightDir.x * r * 0.22, y + lightDir.y * r * 0.22, r * 0.5);
 
-  // Glanzpunkt (Specular Highlight oben links)
-  fill(255, alpha * 0.75 * z);
+  // Glanzpunkt
+  fill(255, alpha * 0.8 * z);
   circle(x + lightDir.x * r * 0.3, y + lightDir.y * r * 0.3, r * 0.2);
 
   pop();
 }
 
-// Liest einen oder mehrere Tracking-Punkte aus der Poster-Library aus
+// Tracking-Punkte auslesen
 function getTrackedPoints() {
-  // Falls die Poster-Library ein Array von Punkten bereitstellt (z.B. poster.positions oder poster.points)
   if (typeof poster !== 'undefined') {
-    if (Array.isArray(poster.positions) && poster.positions.length > 0) {
-      return poster.positions;
-    }
-    if (Array.isArray(poster.points) && poster.points.length > 0) {
-      return poster.points;
-    }
-    if (poster.position) {
-      return [{ x: poster.position.x, y: poster.position.y }];
-    }
+    if (Array.isArray(poster.positions) && poster.positions.length > 0) return poster.positions;
+    if (Array.isArray(poster.points) && poster.points.length > 0) return poster.points;
+    if (poster.position) return [{ x: poster.position.x, y: poster.position.y }];
   }
   return [{ x: mouseX, y: mouseY }];
 }
 
-// Hilfsfunktion zum Erstellen eines 3D-Partikels
+// Partikel-Generator
 function spawn(x, y) {
-  let size = random(6, 22);
-  let z = random(0.25, 1.0); // Tiefenebene: 0.25 = weit hinten, 1.0 = ganz vorne
-  let isLarge = size > 16.5; // Nur die größten Kugeln erhalten einen Mond
+  let size = random(7, 24);
+  let z = random(0.3, 1.0);
+  let isLarge = size > 17.5;
 
   return {
     x: x,
     y: y,
     z: z,
-    baseVx: random(-0.4, 0.4),
-    baseVy: random(-0.4, 0.4),
-    vx: random(-0.4, 0.4),
-    vy: random(-0.4, 0.4),
+    baseVx: random(-0.35, 0.35),
+    baseVy: random(-0.35, 0.35),
+    vx: random(-0.35, 0.35),
+    vy: random(-0.35, 0.35),
     size: size,
-    baseBrightness: random(130, 245),
+    baseBrightness: random(130, 250),
     offset: random(TWO_PI),
-    life: random(300, 650),
+    life: random(350, 700),
     interaction: 0,
-
-    // Mond-Eigenschaften für die größten Kugeln
     hasMoon: isLarge,
-    moonOrbit: size * random(0.95, 1.35) * z,
+    moonOrbit: size * random(1.0, 1.4) * z,
     moonAngle: random(TWO_PI),
-    moonSpeed: random(0.018, 0.032) * (random() < 0.5 ? 1 : -1),
-    moonSize: size * random(0.24, 0.34),
+    moonSpeed: random(0.015, 0.03) * (random() < 0.5 ? 1 : -1),
+    moonSize: size * random(0.22, 0.32),
     moonX: x,
     moonY: y,
-
-    // Timer für das eingravierte X (180 Frames = 3 Sekunden)
     xTimer: 0
   };
 }
