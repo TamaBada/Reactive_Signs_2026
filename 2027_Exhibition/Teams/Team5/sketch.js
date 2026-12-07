@@ -1,434 +1,372 @@
-const PHI_INV = 0.618033988749895; // 1 / Phi
+// Reactive Signs 2026 — write your poster here.
+// Nadja Kovacs/ Tamara Bader/ Emma Zhang
+// Available from the poster library:
+//   poster.position.x / .y   tracked position (mouse fallback), in pixels
+//   poster.posNormal.x / .y  same, normalised 0..1
+//   poster.vw / poster.vh    1% of viewport width / height
 
-let video;
-let prevFrame;
-let camReady = false;
+// ─────────────────────────────────────────────────────────────
+// "I contain multitudes" – AKASHA kombiniert (v2) [Multi-Point & Invertierte Achsen]
+// p5.js · nur Graustufen · keine Farben
+// ─────────────────────────────────────────────────────────────
 
-let smoothX = 0;
-let smoothY = 0;
 let particles = [];
-let mirrorNodes = []; // Speichert alle von der Kamera detektierten interaktiven Fraktal-Punkte
+let bokeh = [], softDots = [], web = [], stars = [];
+let t = 0;
+let lightSources = [];
+let lastMove = -10000;
+let showText = false;
 
-// Raster für Kamera-Bewegungserkennung (Performance-optimiert)
-const GRID_COLS = 12;
-const GRID_ROWS = 16;
-let showPosterText = true;
+const LINK_DIST = 120;      // Reichweite der Verbindungen
+const INFLUENCE = 280;      // Einflussbereich des Lichts
+const START_COUNT = 90;
+const MAX_COUNT = 160;
+const HEAT_DECAY = 0.972;   // Verklingen der Aufhellung
+const AUTO_LIGHT = true;    // Automatische Bewegung bei Inaktivität
 
 function setup() {
-  createCanvas(windowWidth, windowHeight, P2D);
-  pixelDensity(displayDensity());
-
-  // Webcam initialisieren für Multi-Viewer / Multi-Point Tracking
-  video = createCapture(VIDEO, () => {
-    camReady = true;
-  });
-  video.size(64, 48); // Niedrige Auflösung für schnelles Pixel-Tracking
-  video.hide();
-  prevFrame = createImage(64, 48);
-
-  // Partikel im unendlichen Raum
-  for (let i = 0; i < 160; i++) {
-    particles.push({
-      x: random(-1, 1),
-      y: random(-1, 1),
-      z: random(0.05, 1),
-      speed: random(0.0008, 0.0025),
-      size: random(0.8, 2.5)
-    });
+  createPosterCanvas();
+  pixelDensity(1);
+  for (let i = 0; i < START_COUNT; i++) {
+    particles.push(spawn(random(width), random(height)));
   }
+  buildBackground();
 }
 
 function draw() {
-  background(0);
+  t += 0.016;
+  updateLights();
 
-  // 1. Kamera auswerten & interaktive Punkte (Multitudes) aktualisieren
-  detectCameraPoints();
-  updateMirrorNodes();
+  drawBackground();
 
-  // Globale Steuerung (Durchschnitt aller erkannten Punkte oder Maus-Fallback)
-  // ACHTUNG: X- und Y-Achse sind hier bewusst umgekehrt (-1)
-  let rawTargetX = -((mouseX - width * 0.5) / (width * 0.5));
-  let rawTargetY = -((mouseY - height * 0.5) / (height * 0.5));
+  // ── Partikel aktualisieren ────────────────────────────────
+  for (const p of particles) {
+    p.x += p.vx;
+    p.y += p.vy;
+    p.life--;
+    p.age++;
 
-  if (mirrorNodes.length > 0) {
-    let avgX = 0;
-    let avgY = 0;
-    for (let n of mirrorNodes) {
-      avgX += n.normX;
-      avgY += n.normY;
-    }
-    rawTargetX = avgX / mirrorNodes.length;
-    rawTargetY = avgY / mirrorNodes.length;
-  }
-
-  smoothX = lerp(smoothX, rawTargetX, 0.06);
-  smoothY = lerp(smoothY, rawTargetY, 0.06);
-
-  push();
-  translate(width * 0.5, height * 0.5);
-
-  // Hintergrund-Raum & Partikel
-  drawInfiniteVoid();
-  updateAndDrawParticles(0, 0.65);
-
-  // Haupt-Spiegelstruktur (reagiert auf Gesamtraum, invertierte Achsen)
-  let mainLayers = 5;
-  for (let l = 0; l < mainLayers; l++) {
-    let depthNorm = l / (mainLayers - 1);
-    let parallaxX = smoothX * map(depthNorm, 0, 1, 18, 160);
-    let parallaxY = smoothY * map(depthNorm, 0, 1, 18, 160);
-    let layerScale = map(depthNorm, 0, 1, 0.45, 1.15);
-
-    push();
-    translate(parallaxX, parallaxY);
-    scale(layerScale);
-    rotate(l * 1.4 + frameCount * 0.0004 * (l % 2 === 0 ? 1 : -1));
-
-    for (let r = 0; r < 4; r++) {
-      push();
-      let rootAngle = (r % 2 === 0) ? (r * PI * 0.5 - 0.18) : (r * PI * 0.5 + 0.18);
-      rotate(rootAngle);
-      let startLen = max(width, height) * 0.18;
-      drawBranch(startLen, 0, 6, depthNorm, smoothX, smoothY);
-      pop();
-    }
-    pop();
-  }
-
-  updateAndDrawParticles(0.65, 1.0);
-  pop();
-
-  // 2. Eigenständige Fraktale für JEDEN von der Kamera detektierten Punkt zeichnen
-  drawDetectedFractals();
-
-  // 3. Reduzierte Plakat-Typografie (Toggle mit Taste 'T')
-  if (showPosterText) {
-    drawPosterTypography();
-  }
-}
-
-function detectCameraPoints() {
-  if (!camReady || video.width === 0) return;
-
-  video.loadPixels();
-  prevFrame.loadPixels();
-
-  if (video.pixels.length > 0 && prevFrame.pixels.length > 0) {
-    let cellW = video.width / GRID_COLS;
-    let cellH = video.height / GRID_ROWS;
-
-    for (let gx = 0; gx < GRID_COLS; gx++) {
-      for (let gy = 0; gy < GRID_ROWS; gy++) {
-        let diffSum = 0;
-        let sampleCount = 0;
-
-        for (let x = floor(gx * cellW); x < floor((gx + 1) * cellW); x += 2) {
-          for (let y = floor(gy * cellH); y < floor((gy + 1) * cellH); y += 2) {
-            let idx = (x + y * video.width) * 4;
-            let r1 = video.pixels[idx];
-            let g1 = video.pixels[idx + 1];
-            let b1 = video.pixels[idx + 2];
-
-            let r2 = prevFrame.pixels[idx];
-            let g2 = prevFrame.pixels[idx + 1];
-            let b2 = prevFrame.pixels[idx + 2];
-
-            let d = dist(r1, g1, b1, r2, g2, b2);
-            diffSum += d;
-            sampleCount++;
-          }
-        }
-
-        let avgDiff = diffSum / max(1, sampleCount);
-
-        // Schwellenwert für Bewegungserkennung an diesem Punkt
-        if (avgDiff > 32) {
-          // X- und Y-Achse umkehren!
-          // (GRID_COLS - 1 - gx) invertiert X; (GRID_ROWS - 1 - gy) invertiert Y
-          let invNormX = map(gx, 0, GRID_COLS - 1, 1, -1);
-          let invNormY = map(gy, 0, GRID_ROWS - 1, 1, -1);
-
-          let screenX = map(invNormX, -1, 1, width * 0.12, width * 0.88);
-          let screenY = map(invNormY, -1, 1, height * 0.12, height * 0.88);
-
-          spawnOrUpdateMirrorNode(screenX, screenY, invNormX, invNormY, avgDiff);
-        }
+    // Jede erkannte Lichtquelle (Kamera-Punkte) beeinflusst die Partikel eigenständig
+    let maxHeat = 0;
+    for (const l of lightSources) {
+      const d = dist(p.x, p.y, l.x, l.y);
+      if (d < INFLUENCE) {
+        p.vx += (l.x - p.x) * 0.0003;
+        p.vy += (l.y - p.y) * 0.0003;
       }
+      let target = constrain(1 - d / INFLUENCE, 0, 1);
+      target = target * target * (3 - 2 * target);
+      if (target > maxHeat) maxHeat = target;
+    }
+
+    p.heat = maxHeat > p.heat ? lerp(p.heat, maxHeat, 0.4) : p.heat * HEAT_DECAY;
+
+    if (p.life <= 0 || p.x < -30 || p.x > width + 30 || p.y < -30 || p.y > height + 30) {
+      Object.assign(p, spawn(random(width), random(height)));
     }
   }
 
-  // Aktuellen Frame für den nächsten Vergleich speichern
-  prevFrame.copy(video, 0, 0, video.width, video.height, 0, 0, prevFrame.width, prevFrame.height);
+  // ── Verbindungen: leuchten, wenn Licht darüber fährt ────────
+  noFill();
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    for (let j = i + 1; j < particles.length; j++) {
+      const q = particles[j];
+      const dq = dist(p.x, p.y, q.x, q.y);
+      if (dq >= LINK_DIST || dq < 0.5) continue;
+
+      let maxNear = 0;
+      const midX = (p.x + q.x) / 2;
+      const midY = (p.y + q.y) / 2;
+      for (const l of lightSources) {
+        let near = constrain(1 - dist(midX, midY, l.x, l.y) / INFLUENCE, 0, 1);
+        near = near * near * (3 - 2 * near);
+        if (near > maxNear) maxNear = near;
+      }
+      const heat = max(maxNear, (p.heat + q.heat) / 2);
+
+      const pulse = 0.78 + 0.22 * sin(t * 2.5 + p.offset + q.offset);
+      const distFactor = map(dq, 0, LINK_DIST, 1, 0.4);
+      const alpha = (8 + 215 * heat) * distFactor * pulse * fadeOf(p) * fadeOf(q);
+      if (alpha < 1) continue;
+
+      stroke(255, min(alpha, 240));
+      strokeWeight(0.7 + 1.0 * heat);
+      curvedLink(p, q, dq);
+    }
+  }
+
+  // ── Partikel: scharf, pulsierend, heller beim Überfahren ──
+  for (const p of particles) {
+    const h = p.heat;
+    const f = fadeOf(p);
+    const glimmer = constrain(p.baseBrightness + sin(frameCount * 0.08 + p.offset) * 40, 80, 255);
+    const lifeAlpha = min(map(p.life, 0, 180, 0, 220), 220) * f;
+    const tw = pow(0.5 + 0.5 * sin(t * 3 + p.offset * 6), 3);
+    const sz = p.size * (1 + sin(frameCount * 0.05 + p.offset) * 0.25) * (1 + 0.3 * h);
+
+    noStroke();
+    fill(lerp(glimmer, 255, h), lifeAlpha * (0.65 + 0.35 * h));
+    circle(p.x, p.y, sz * (1 + tw * 0.3));
+
+    if (h > 0.05) {
+      noFill();
+      stroke(255, 170 * h * f);
+      strokeWeight(1);
+      circle(p.x, p.y, sz + 7 + 4 * tw);
+    }
+
+    if (tw > 0.85) {
+      stroke(255, 190 * tw * f * (0.6 + 0.4 * h));
+      strokeWeight(0.9);
+      const s = sz * 0.9 + 4;
+      line(p.x - s, p.y, p.x + s, p.y);
+      line(p.x, p.y - s, p.x, p.y + s);
+    }
+  }
+
+  // ── Alle Lichtquellen anzeigen (Kamera / Interaktion) ─────
+  for (const l of lightSources) {
+    noFill();
+    stroke(255, 26 + 8 * sin(t * 2));
+    strokeWeight(1);
+    circle(l.x, l.y, 2 * (INFLUENCE + 3 * sin(t * 1.5)));
+    stroke(255, 70);
+    circle(l.x, l.y, 2 * (22 + 8 * sin(t * 1.5)));
+    noStroke();
+    fill(255);
+    circle(l.x, l.y, 4);
+  }
+
+  if (showText) drawText();
 }
 
-function spawnOrUpdateMirrorNode(x, y, normX, normY, intensity) {
-  // Prüfen, ob bereits ein Fraktal-Punkt in der Nähe existiert
-  let mergeDist = min(width, height) * 0.14;
-  for (let node of mirrorNodes) {
-    if (dist(node.targetX, node.targetY, x, y) < mergeDist) {
-      node.targetX = lerp(node.targetX, x, 0.35);
-      node.targetY = lerp(node.targetY, y, 0.35);
-      node.normX = normX;
-      node.normY = normY;
-      node.life = min(1.0, node.life + 0.18); // Fraktal öffnet sich weiter
-      node.energy = constrain(map(intensity, 30, 120, 0.4, 1.5), 0.4, 1.5);
-      return;
+// Geschwungene Verbindung (Bézierkurve)
+function curvedLink(p, q, dq) {
+  const nx = -(q.y - p.y) / dq;
+  const ny = (q.x - p.x) / dq;
+  const ph = t * 0.9 + (p.offset + q.offset);
+  const amp = dq * 0.28;
+  const a1 = sin(ph) * amp;
+  const a2 = sin(ph * 0.7 + 1.3) * amp;
+  bezier(
+    p.x, p.y,
+    p.x + (q.x - p.x) * 0.33 + nx * a1, p.y + (q.y - p.y) * 0.33 + ny * a1,
+    p.x + (q.x - p.x) * 0.66 + nx * a2, p.y + (q.y - p.y) * 0.66 + ny * a2,
+    q.x, q.y
+  );
+}
+
+function fadeOf(p) {
+  return min(p.age / 40, 1) * min(p.life / 40, 1);
+}
+
+function spawn(x, y) {
+  return {
+    x: x, y: y,
+    vx: random(-0.5, 0.5),
+    vy: random(-0.5, 0.5),
+    size: random(5, 12),
+    baseBrightness: random(100, 255),
+    offset: random(100),
+    life: random(120, 220),
+    age: 0,
+    heat: 0
+  };
+}
+
+// ═════════════════════════════════════════════════════════════
+// HINTERGRUND – Tiefe über den ganzen Screen
+// ═════════════════════════════════════════════════════════════
+function buildBackground() {
+  bokeh = []; softDots = []; web = []; stars = [];
+
+  const bc = 5;
+  const br = max(3, round(bc * height / width));
+  for (let r = 0; r < br; r++) {
+    for (let c = 0; c < bc; c++) {
+      bokeh.push({
+        bx: (c + random(0.1, 0.9)) * width / bc,
+        by: (r + random(0.1, 0.9)) * height / br,
+        r: random(90, 230) * max(width, height) / 1200 + 40,
+        a: random(0.02, 0.045),
+        z: random(0.1, 0.35), s: random(1000)
+      });
     }
   }
 
-  // Maximal 8 gleichzeitige eigenständige Spiegel-Fraktale für optimale Framerate
-  if (mirrorNodes.length < 8) {
-    mirrorNodes.push({
-      x: x,
-      y: y,
-      targetX: x,
-      targetY: y,
-      normX: normX,
-      normY: normY,
-      life: 0.25, // Startet klein und entfaltet sich
-      energy: 1.0,
-      seedAngle: random(TWO_PI),
-      rotDir: random() > 0.5 ? 1 : -1
+  for (let i = 0; i < 70; i++) {
+    softDots.push({
+      bx: random(-40, width + 40), by: random(-40, height + 40),
+      r: random(6, 26), a: random(0.05, 0.12),
+      z: random(0.35, 0.75), s: random(1000)
+    });
+  }
+
+  const wc = 8;
+  const wr = max(5, round(wc * height / width));
+  for (let r = 0; r < wr; r++) {
+    for (let c = 0; c < wc; c++) {
+      web.push({
+        bx: (c + random(0.1, 0.9)) * width / wc,
+        by: (r + random(0.1, 0.9)) * height / wr,
+        z: random(0.4, 0.9), s: random(1000), x: 0, y: 0
+      });
+    }
+  }
+
+  for (let i = 0; i < 300; i++) {
+    stars.push({
+      bx: random(-40, width + 40), by: random(-40, height + 40),
+      z: random(0.1, 1), s: random(1000)
     });
   }
 }
 
-function updateMirrorNodes() {
-  for (let i = mirrorNodes.length - 1; i >= 0; i--) {
-    let n = mirrorNodes[i];
-    n.x = lerp(n.x, n.targetX, 0.1);
-    n.y = lerp(n.y, n.targetY, 0.1);
-    n.life -= 0.012; // Langsames Schließen, wenn keine Bewegung mehr stattfindet
-
-    if (n.life <= 0) {
-      mirrorNodes.splice(i, 1);
-    }
-  }
+function layerPos(bx, by, z, drift) {
+  const cx = width / 2, cy = height / 2;
+  const sc = 1 + 0.025 * sin(t * 0.25) * z;
+  const refX = lightSources.length > 0 ? lightSources[0].x : cx;
+  const refY = lightSources.length > 0 ? lightSources[0].y : cy;
+  return {
+    x: cx + (bx - cx) * sc + (cx - refX) * 0.07 * z + drift * (noise(bx * 0.01, t * 0.05) - 0.5) * z,
+    y: cy + (by - cy) * sc + (cy - refY) * 0.05 * z + drift * (noise(by * 0.01 + 50, t * 0.05) - 0.5) * z
+  };
 }
 
-function drawDetectedFractals() {
-  for (let n of mirrorNodes) {
-    push();
-    translate(n.x, n.y);
+function drawBackground() {
+  const cx = width / 2, cy = height / 2;
+  const ctx = drawingContext;
 
-    // Öffnungs-Skalierung basierend auf Lebensdauer & Bewegungsenergie
-    let openScale = sin(n.life * HALF_PI) * n.energy;
-    scale(openScale);
-    rotate(n.seedAngle + frameCount * 0.005 * n.rotDir);
+  background(6);
+  const refX = lightSources.length > 0 ? lightSources[0].x : cx;
+  const refY = lightSources.length > 0 ? lightSources[0].y : cy;
+  const gx = cx + (refX - cx) * 0.12;
+  const gy = cy + (refY - cy) * 0.12;
+  const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, max(width, height) * 0.75);
+  g.addColorStop(0, 'rgb(26,26,26)');
+  g.addColorStop(0.55, 'rgb(13,13,13)');
+  g.addColorStop(1, 'rgb(5,5,5)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, width, height);
 
-    // Subtiler Spiegel-Rahmen / Fokus-Ring um den erkannten Punkt
-    noFill();
-    stroke(255, n.life * 90);
-    strokeWeight(0.8);
-    circle(0, 0, 24);
-
-    // Eigenständiges Fraktal öffnet sich an diesem Punkt und reagiert auf seine eigenen invertierten Koordinaten
-    let subRoots = 4;
-    let maxSubDepth = n.life > 0.6 ? 5 : 4;
-    let subLen = min(width, height) * 0.09 * openScale;
-
-    for (let r = 0; r < subRoots; r++) {
-      push();
-      rotate(r * HALF_PI + (n.normX * 0.4));
-      // Hier werden die lokalen invertierten Achsen (n.normX, n.normY) an das Fraktal übergeben
-      drawBranch(subLen, 0, maxSubDepth, n.life, n.normX * 1.4, n.normY * 1.4);
-      pop();
-    }
-
-    pop();
-  }
-}
-
-// Klick/Maus-Interaktion als zusätzlicher manueller Test-Punkt (falls keine Kamera aktiv)
-function mouseMoved() {
-  let invX = -((mouseX - width * 0.5) / (width * 0.5));
-  let invY = -((mouseY - height * 0.5) / (height * 0.5));
-  let mappedX = map(invX, -1, 1, 0, width);
-  let mappedY = map(invY, -1, 1, 0, height);
-  spawnOrUpdateMirrorNode(mappedX, mappedY, invX, invY, 70);
-}
-
-function drawInfiniteVoid() {
-  let numRings = 18;
-  let maxRadius = max(width, height) * 0.85;
-  let timeFlow = (frameCount * 0.0025) % 1;
-
-  noFill();
-
-  let numRays = 8;
-  for (let i = 0; i < numRays; i++) {
-    let angle = (TWO_PI / numRays) * i + QUARTER_PI + frameCount * 0.00015;
-    let startX = smoothX * 8;
-    let startY = smoothY * 8;
-    let endX = cos(angle) * maxRadius + smoothX * 60;
-    let endY = sin(angle) * maxRadius + smoothY * 60;
-
-    stroke(255, (i % 2 === 0) ? 18 : 8);
-    strokeWeight((i % 2 === 0) ? 0.8 : 0.4);
-    line(startX, startY, endX, endY);
-  }
-
-  for (let i = 0; i < numRings; i++) {
-    let progress = (i + timeFlow) / numRings;
-    let perspective = pow(progress, 2.8);
-    let r = perspective * maxRadius;
-
-    let px = smoothX * map(perspective, 0, 1, 5, 90);
-    let py = smoothY * map(perspective, 0, 1, 5, 90);
-    let alpha = map(perspective, 0, 1, 2, 30);
-
-    stroke(255, alpha);
-    strokeWeight(map(perspective, 0, 1, 0.2, 1.0));
-
-    push();
-    translate(px, py);
-    rotate(frameCount * 0.0002 * (i % 2 === 0 ? 1 : -1));
-    beginShape();
-    let steps = 36;
-    for (let s = 0; s <= steps; s++) {
-      let a = (TWO_PI / steps) * s;
-      let xMod = 1 + 0.16 * cos(4 * a + PI);
-      vertex(cos(a) * r * xMod, sin(a) * r * xMod);
-    }
-    endShape(CLOSE);
-    pop();
-  }
-}
-
-function updateAndDrawParticles(minZ, maxZ) {
   noStroke();
-  let spread = max(width, height) * 0.75;
+  for (const b of bokeh) {
+    const p = layerPos(b.bx, b.by, b.z, 160);
+    softGlow(p.x, p.y, b.r, b.a * (0.75 + 0.25 * sin(t * 0.4 + b.s)));
+  }
 
-  for (let p of particles) {
-    if (minZ === 0) {
-      p.z += p.speed;
-      if (p.z > 1) {
-        p.z = 0.02;
-        p.x = random(-1, 1);
-        p.y = random(-1, 1);
+  for (const w of web) {
+    const p = layerPos(w.bx, w.by, w.z, 90);
+    w.x = p.x; w.y = p.y;
+  }
+  noFill();
+  for (let i = 0; i < web.length; i++) {
+    const a = web[i];
+    let n1 = null, n2 = null, d1 = 200, d2 = 200;
+    for (let j = 0; j < web.length; j++) {
+      if (j === i) continue;
+      const d = dist(a.x, a.y, web[j].x, web[j].y);
+      if (d < d1) { d2 = d1; n2 = n1; d1 = d; n1 = web[j]; }
+      else if (d < d2) { d2 = d; n2 = web[j]; }
+    }
+    for (const [nb, d] of [[n1, d1], [n2, d2]]) {
+      if (!nb) continue;
+      const al = 16 * (1 - d / 200) * (0.4 + a.z);
+      const mx = (a.x + nb.x) / 2, my = (a.y + nb.y) / 2;
+      const nx = -(nb.y - a.y) / d, ny = (nb.x - a.x) / d;
+      const off = d * 0.2 * sin(t * 0.4 + a.s);
+      for (const [wgt, k] of [[3.4, 0.3], [1, 1]]) {
+        stroke(255, al * k);
+        strokeWeight(wgt);
+        beginShape();
+        vertex(a.x, a.y);
+        quadraticVertex(mx + nx * off, my + ny * off, nb.x, nb.y);
+        endShape();
       }
     }
-
-    if (p.z >= minZ && p.z < maxZ) {
-      let perspective = pow(p.z, 1.6);
-      let screenX = p.x * spread * perspective + smoothX * map(p.z, 0, 1, 15, 220);
-      let screenY = p.y * spread * perspective + smoothY * map(p.z, 0, 1, 15, 220);
-
-      let alpha = sin(p.z * PI) * 210;
-      let d = p.size * map(p.z, 0, 1, 0.3, 2.4);
-
-      fill(255, alpha);
-      circle(screenX, screenY, d);
-    }
-  }
-}
-
-// Erweitert um lokale Steuerungsparameter (ctrlX, ctrlY), damit jedes Kamera-Fraktal eigenständig reagiert
-function drawBranch(len, depth, maxDepth, layerDepth, ctrlX, ctrlY) {
-  if (depth >= maxDepth) {
-    if (layerDepth > 0.3) {
-      noStroke();
-      fill(255, map(layerDepth, 0.3, 1, 40, 220));
-      circle(0, 0, map(layerDepth, 0.3, 1, 0.8, 2.2));
-    }
-    return;
-  }
-
-  let depthFactor = map(depth, 0, maxDepth, 1.0, 0.22);
-  let layerFactor = map(layerDepth, 0, 1, 0.3, 1.45);
-  let sw = map(depth, 0, maxDepth, 2.2, 0.18) * layerFactor;
-  let alpha = map(layerDepth, 0, 1, 20, 255) * depthFactor;
-
-  if (depth > maxDepth - 2) {
-    stroke(255, alpha);
-  } else {
-    stroke(170, alpha);
-  }
-  noFill();
-  strokeWeight(sw);
-
-  let curveOffset = sin(frameCount * 0.015 + depth * 0.5) * (len * 0.15);
-  bezier(0, 0, curveOffset, -len * 0.3, curveOffset, -len * 0.7, 0, -len);
-
-  if (depth === 2 && layerDepth > 0.35) {
     noStroke();
-    fill(255, alpha * 0.9);
-    circle(0, -len * 0.5, sw * 2.2);
+    softGlow(a.x, a.y, 7 + a.z * 9, 0.14);
   }
 
-  translate(0, -len);
-
-  // Invertierte X/Y-Werte steuern Öffnungswinkel und Asymmetrie
-  let baseAngle = 0.46 + ctrlY * 0.38;
-  let asymTwist = ctrlX * 0.55;
-  let globalBreath = sin(frameCount * 0.01) * 0.03;
-  let localBreath = sin(frameCount * 0.02 + depth * 0.7) * 0.04;
-
-  if (depth === 2) {
-    let pArm = PHI_INV * 0.75;
-    let qArm = PHI_INV * 1.15;
-
-    push();
-    rotate(baseAngle * 0.8 + asymTwist + localBreath);
-    drawBranch(len * pArm, depth + 1, maxDepth, layerDepth, ctrlX, ctrlY);
-    pop();
-
-    push();
-    rotate(-baseAngle * 0.8 + asymTwist - localBreath);
-    drawBranch(len * pArm, depth + 1, maxDepth, layerDepth, ctrlX, ctrlY);
-    pop();
-
-    push();
-    rotate(baseAngle * 1.55 + asymTwist + globalBreath);
-    drawBranch(len * qArm, depth + 1, maxDepth, layerDepth, ctrlX, ctrlY);
-    pop();
-
-    push();
-    rotate(-baseAngle * 1.55 + asymTwist - globalBreath);
-    drawBranch(len * qArm, depth + 1, maxDepth, layerDepth, ctrlX, ctrlY);
-    pop();
-  } else {
-    push();
-    rotate((baseAngle * PHI_INV) + asymTwist + localBreath + globalBreath + depth * 0.05);
-    drawBranch(len * (PHI_INV * 1.15), depth + 1, maxDepth, layerDepth, ctrlX, ctrlY);
-    pop();
-
-    push();
-    rotate((-baseAngle * 1.18) + asymTwist - localBreath - globalBreath - depth * 0.04);
-    drawBranch(len * (PHI_INV * 0.85), depth + 1, maxDepth, layerDepth, ctrlX, ctrlY);
-    pop();
+  for (const s of softDots) {
+    const p = layerPos(s.bx, s.by, s.z, 70);
+    softGlow(p.x, p.y, s.r, s.a * (0.7 + 0.3 * sin(t * 0.8 + s.s)));
   }
-}
 
-function drawPosterTypography() {
-  push();
-  fill(255, 220);
   noStroke();
-  textFont('Helvetica, Arial, sans-serif');
-  
-  // Reduzierte, plakatartige Typografie am Rand
-  let margin = min(width, height) * 0.04;
-  textSize(max(14, width * 0.022));
-  textStyle(BOLD);
-  textAlign(LEFT, TOP);
-  text("I CONTAIN MULTITUDES", margin, margin);
-
-  textSize(max(10, width * 0.011));
-  textStyle(NORMAL);
-  fill(255, 140);
-  text("WALT WHITMAN, 1855 — REACTIVE SIGNS", margin, margin + max(20, width * 0.028));
-
-  textAlign(RIGHT, BOTTOM);
-  text(`ACTIVE MIRRORS: ${mirrorNodes.length}`, width - margin, height - margin);
-  pop();
+  for (const s of stars) {
+    const p = layerPos(s.bx, s.by, s.z, 30);
+    const tw = noise(s.s, t * 1.3);
+    fill(255, (25 + 165 * pow(tw, 3)) * (0.3 + 0.7 * s.z));
+    circle(p.x, p.y, 0.7 + s.z * 1.5);
+  }
 }
+
+function softGlow(x, y, r, a) {
+  const g = drawingContext.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, `rgba(255,255,255,${a})`);
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  drawingContext.fillStyle = g;
+  drawingContext.beginPath();
+  drawingContext.arc(x, y, r, 0, TWO_PI);
+  drawingContext.fill();
+}
+
+// ── Mehrere Kamera-Punkte & Invertierte Achsen ───────────────
+function updateLights() {
+  lightSources = [];
+  
+  let rawPoints = [];
+  if (typeof poster !== 'undefined' && poster.positions && Array.isArray(poster.positions)) {
+    rawPoints = poster.positions;
+  } else if (typeof poster !== 'undefined' && poster.points && Array.isArray(poster.points)) {
+    rawPoints = poster.points;
+  } else if (typeof poster !== 'undefined' && poster.position) {
+    rawPoints = [poster.position];
+  } else {
+    rawPoints = [{ x: mouseX, y: mouseY }];
+  }
+
+  if (rawPoints.length === 0 || (rawPoints.length === 1 && rawPoints[0].x === 0 && rawPoints[0].y === 0 && millis() - lastMove > 4000)) {
+    if (AUTO_LIGHT && millis() - lastMove > 4000) {
+      let autoX = width * (0.1 + 0.8 * noise(t * 0.08, 10));
+      let autoY = height * (0.1 + 0.8 * noise(t * 0.08, 50));
+      lightSources.push({ x: autoX, y: autoY });
+    }
+  } else {
+    for (let pt of rawPoints) {
+      // X- und Y-Achse umkehren (Spiegelung)
+      let invX = width - pt.x;
+      let invY = height - pt.y;
+      lightSources.push({ x: invX, y: invY });
+    }
+  }
+
+  if (lightSources.length === 0) {
+    lightSources.push({ x: width / 2, y: height / 2 });
+  }
+}
+
+function drawText() {
+  noStroke();
+  textAlign(CENTER, CENTER);
+  textFont('Georgia');
+  textSize(min(width, height) * 0.05);
+  fill(255, 40 + 40 * sin(t * 1.2));
+  text('I contain multitudes', width / 2, height - height * 0.08);
+}
+
+function mouseMoved() { lastMove = millis(); }
+function mouseDragged() { lastMove = millis(); }
+function touchMoved() { lastMove = millis(); return false; }
 
 function keyPressed() {
-  if (key === 't' || key === 'T') {
-    showPosterText = !showPosterText;
-  }
+  if (key === 't' || key === 'T') showText = !showText;
+  if (key === 's' || key === 'S') saveCanvas('akasha_kombiniert_v2', 'png');
 }
 
 function windowResized() {
   resizeCanvas(windowWidth, windowHeight);
+  buildBackground();
 }
