@@ -7,7 +7,7 @@
 //   vorwaerts       -> Zoom hinein (Flug ins Zentrum)
 //   rueckwaerts     -> Zoom heraus (mehr Kreise sichtbar)
 // Ruheposition (Mitte) = ruhige, langsam rotierende Flower of Life
-// ============================================================
+// Nadja Kovacs / Tamara Bader / Emma Zhang
 
 // Falls vorwaerts/rueckwaerts vertauscht ist: einfach auf -1 setzen
 const FORWARD_SIGN = 1;
@@ -112,3 +112,4 @@ function draw() {
   fill(255);
   circle(cx, cy, vw * 4);
 }
+>>>>>>> 913dc61fe7511b3138b56cb757d52dae03f606d3
