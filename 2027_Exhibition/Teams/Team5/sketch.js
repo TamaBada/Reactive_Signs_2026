@@ -190,9 +190,4 @@ function draw() {
       }
     }
   }
-
-  // Kern im Zentrum
-  noStroke();
-  fill(255);
-  circle(cx, cy, vw * 4);
 }
