@@ -1,222 +1,164 @@
-// Reactive Signs 2026
+
+// Reactive Signs 2026 — Multitude
 // Nadja Kovacs / Tamara Bader / Emma Zhang
 
-let ctx;
-let particles;
+// 如果现场走近时花纹反而合拢，把 1 改成 -1。
+const FORWARD_SIGN = 1;
 
-let chromosomeX = 0;
-let chromosomeDepth = 0;
-let middleShadowX = 0;
-let backShadowX = 0;
+// 基础圆半径，占画布宽度的 24%。
+const FLOWER_RADIUS = 0.24;
+
+// 走到最近处时，白色层最多放大到原来的 1.50 倍。
+const FRONT_ZOOM = 1.50;
+
+// 外圈左右错位的强度。
+const SIDE_SHIFT = 0.55;
+
+let frontX = 0;
+let middleX = 0;
+let backX = 0;
+let depth = 0;
+
+let flowerCells = [];
+let cachedRings = -1;
 
 function setup() {
   createPosterCanvas();
-  ctx = drawingContext;
-  particles = makeParticles();
-
-  background(0);
   noCursor();
 }
 
 function draw() {
-  background(0, 50);
+  background(0);
 
-  const trackedX = poster.posNormal?.x;
-  const trackedY = poster.posNormal?.y;
+  if (width <= 0 || height <= 0) return;
 
-  const targetX = Number.isFinite(trackedX)
-    ? constrain(trackedX * 2 - 1, -1, 1)
-    : chromosomeX;
 
-  const targetDepth = Number.isFinite(trackedY)
-    ? constrain(trackedY, 0, 1)
-    : chromosomeDepth;
+  updateTracking();
 
-  const dt = Math.min(deltaTime / 1000, 0.15);
+  const unit = width * FLOWER_RADIUS;
   const time = millis() / 1000;
-  const follow = (seconds) => 1 - Math.exp(-dt / seconds);
 
-  chromosomeX += (targetX - chromosomeX) * follow(0.055);
-  chromosomeDepth += (targetDepth - chromosomeDepth) * follow(0.2);
-  middleShadowX += (chromosomeX - middleShadowX) * follow(0.43);
-  backShadowX += (middleShadowX - backShadowX) * follow(0.65);
+  // 平滑展开，两端变化较慢。
+  const spread = depth * depth * (3 - 2 * depth);
 
-  const progress = constrain((chromosomeDepth - 0.32) / 0.65, 0, 1);
-  const dive = progress * progress * (3 - 2 * progress);
-  const zoom = 1 + 3.4 * dive * dive;
-
-  // Keep the slightly enlarged composition of the original sketch.
-  ctx.save();
-  ctx.translate(width / 2, height / 2);
-  ctx.scale(1.08, 1.08);
-  ctx.translate(-width / 2, -height / 2);
-
-  // Zoom around the crossing point.
-  ctx.save();
-  ctx.translate(width * 0.5, height * 0.416);
-  ctx.scale(zoom, zoom);
-  ctx.translate(-width * 0.5, -height * 0.416);
-
-  ctx.globalAlpha = Math.max(0, 1 - dive * 2.2);
-
-  if (ctx.globalAlpha > 0.001) {
-    const backOffset = backShadowX - chromosomeX;
-    const middleOffset = middleShadowX - chromosomeX;
-
-    if (Math.abs(backOffset) > 0.008) {
-      drawStrands(backShadowX, time, "#616161", 1.5 * backOffset);
-    }
-
-    if (Math.abs(middleOffset) > 0.008) {
-      drawStrands(middleShadowX, time, "#ababab", 1.042 * middleOffset);
-    }
-
-    drawStrands(chromosomeX, time, "#ffffff", 0);
+  // 根据当前画布大小生成足够多的圆，覆盖竖屏边缘。
+  const visibleRadius = Math.hypot(width / 2, height / 2) / unit;
+  const rings = Math.ceil((visibleRadius + SIDE_SHIFT + 2) / 0.866);
+  if (rings !== cachedRings) {
+    buildFlower(rings);
+    cachedRings = rings;
   }
 
-  ctx.restore();
+  const lineWidth = Math.max(1, width * 0.003);
+  const rotation = time * 0.035;
 
-  if (dive > 0) {
-    drawParticles(dive, zoom, time);
+  // 最近处也只让深灰层轻微放大，三层之间才有纵深。
+  if (spread > 0.001) {
+    drawFlowerLayer({
+      unit,
+      rotation: rotation - spread * 0.055,
+      zoom: 1 + spread * 0.035,
+      shift: backX * spread * SIDE_SHIFT * 0.12,
+      shade: 68,
+      lineWidth
+    });
+
+    drawFlowerLayer({
+      unit,
+      rotation: rotation - spread * 0.023,
+      zoom: 1 + spread * 0.22,
+      shift: middleX * spread * SIDE_SHIFT * 0.52,
+      shade: 145,
+      lineWidth
+    });
   }
 
-  ctx.restore();
+  // 白色主体最后画，让花瓣轮廓始终清晰。
+  drawFlowerLayer({
+    unit,
+    rotation,
+    zoom: 1 + spread * (FRONT_ZOOM - 1),
+    shift: frontX * spread * SIDE_SHIFT,
+    shade: 245,
+    lineWidth
+  });
 }
 
-// Returns a position as fractions of the current canvas width and height.
-// Both the lines and particles use this shape so they line up during the zoom.
-function strandPoint(arm, u, p, x, time) {
-  const z = chromosomeDepth;
-  const v = u - 0.4;
-  const envelope = Math.pow(Math.sin(Math.PI * u), 0.28);
-  const pinch = 0.24 + 0.76 * Math.min(1, Math.abs(v) * 8);
-  const wave = p * Math.PI * 2 + u * (12 + 3 * z) + x * 1.6 + time * 0.18;
+function updateTracking() {
+  const pos = typeof poster !== "undefined" ? poster.posNormal : null;
+  const dt = Math.min(deltaTime / 1000, 0.1);
 
-  const lowerArm = Math.max(0, v / 0.6);
-  const legAmount = arm * x > 0 ? 0.152 : 0.07333;
-  const legShift = -arm * x * legAmount * lowerArm * lowerArm;
+  if (Number.isFinite(pos?.x)) {
+    const targetX = constrain(pos.x * 2 - 1, -1, 1);
+    frontX = follow(frontX, targetX, dt, 0.07);
+  }
 
-  return {
-    x: 0.5
-      + arm * (0.02333 + Math.abs(v) * 0.59167)
-      + x * 0.08 * Math.sin(u * 5) * arm
-      + envelope * pinch * (
-        (p - 0.5) * (0.09667 + 0.14167 * z)
-        + Math.cos(wave) * (0.03333 + 0.08833 * z)
-      ),
+  if (Number.isFinite(pos?.y)) {
+    const y = constrain(pos.y, 0, 1);
+    const near = FORWARD_SIGN === 1 ? y : 1 - y;
 
-    y: 0.08 + u * 0.84
-      + envelope * Math.sin(wave) * (0.004 + 0.01467 * z)
-      + legShift
-  };
+    // 远端保留一段静止区，方便看到完整重合的花纹。
+    const targetDepth = constrain((near - 0.18) / 0.72, 0, 1);
+    depth = follow(depth, targetDepth, dt, 0.22);
+  }
+
+  // 两层灰影依次跟随。改变方向时，延迟最明显。
+  middleX = follow(middleX, frontX, dt, 0.30);
+  backX = follow(backX, middleX, dt, 0.48);
 }
 
-function drawStrands(x, time, color, offset) {
-  ctx.strokeStyle = color;
+function follow(current, target, dt, seconds) {
+  return current + (target - current) * (1 - Math.exp(-dt / seconds));
+}
 
-  const shadowShift = 0.08 * Math.tanh(offset);
+function buildFlower(rings) {
+  flowerCells = [];
 
-  for (const arm of [-1, 1]) {
-    for (let strand = 0; strand < 44; strand++) {
-      const p = strand / 43;
-      ctx.beginPath();
+  // 在六角网格上放置等半径的圆，形成永生花。
+  for (let q = -rings; q <= rings; q++) {
+    for (let r = -rings; r <= rings; r++) {
+      if (Math.abs(q + r) > rings) continue;
 
-      for (let i = 0; i <= 165; i++) {
-        const u = i / 165;
-        const point = strandPoint(arm, u, p, x, time);
+      const x = q + r * 0.5;
+      const y = r * Math.sqrt(3) / 2;
+      const distance = Math.hypot(x, y);
 
-        const shadowWeight =
-          0.2 + 0.8 * Math.pow(Math.abs(u - 0.4) / 0.6, 0.8);
+      // 中心圆固定，外圈逐渐获得更大的横向偏移。
+      const amount = Math.min(distance / 3.5, 1);
+      const outerWeight = amount * amount * (3 - 2 * amount);
 
-        const px = width * (point.x + shadowShift * shadowWeight);
-        const py = height * point.y;
-
-        if (i === 0) {
-          ctx.moveTo(px, py);
-        } else {
-          ctx.lineTo(px, py);
-        }
-      }
-
-      ctx.lineWidth = width * (strand % 9 < 3 ? 0.00317 : 0.00225);
-      ctx.stroke();
+      flowerCells.push({ x, y, outerWeight });
     }
   }
 }
 
-function makeParticles() {
-  const result = [];
-  let seed = 31907;
+function drawFlowerLayer(layer) {
+  const { unit, rotation, zoom, shift, shade, lineWidth } = layer;
 
-  function randomUnit() {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  }
+  const radius = unit * zoom;
+  const cosA = Math.cos(rotation);
+  const sinA = Math.sin(rotation);
+  const centerX = width / 2;
+  const centerY = height / 2;
 
-  for (const arm of [-1, 1]) {
-    for (let strand = 0; strand < 44; strand++) {
-      for (let i = 0; i < 75; i++) {
-        const u = (i + randomUnit()) / 75;
-        const depth = randomUnit();
-        const dx = (randomUnit() - 0.5) * 1.18333;
-        const dy = (randomUnit() - 0.5) * 0.65333;
-        const sizeSeed = randomUnit();
+  noFill();
+  stroke(shade);
+  strokeWeight(lineWidth);
 
-        result.push({
-          arm,
-          u,
-          p: strand / 43,
-          depth,
-          dx,
-          dy,
-          phase: sizeSeed * Math.PI * 2,
-          size: 0.001 + 0.00383 * Math.pow(sizeSeed, 5)
-        });
-      }
-    }
-  }
+  for (const cell of flowerCells) {
+    const rotatedX = cell.x * cosA - cell.y * sinA;
+    const rotatedY = cell.x * sinA + cell.y * cosA;
 
-  result.sort((a, b) => a.depth - b.depth);
-  return result;
-}
+    const x = centerX + rotatedX * radius
+      + shift * unit * cell.outerWeight;
+    const y = centerY + rotatedY * radius;
 
-function drawParticles(dive, zoom, time) {
-  const spread = Math.pow(dive, 1.35);
-  ctx.fillStyle = "#ffffff";
-
-  for (const particle of particles) {
-    const { arm, u, p, depth, dx, dy, phase, size } = particle;
-    const point = strandPoint(arm, u, p, chromosomeX, time);
-    const perspective = 1 / (1 - 0.76 * dive * depth);
-
-    const driftX =
-      dx + 0.04333 * Math.sin(time * 0.28 + phase)
-      - chromosomeX * 0.10833 * depth;
-
-    const driftY = dy + 0.02133 * Math.cos(time * 0.24 + phase);
-
-    const px = width * (
-      0.5 + perspective * ((point.x - 0.5) * zoom + spread * driftX)
-    );
-
-    const py = height * (
-      0.416 + perspective * ((point.y - 0.416) * zoom + spread * driftY)
-    );
-
-    const radius = width * size * (
-      0.9 + (0.65 + depth * 1.55) * dive * perspective
-    );
-
+    // 只绘制可能出现在画布里的圆。
     if (
-      px < -radius || px > width + radius ||
-      py < -radius || py > height + radius
-    ) {
-      continue;
-    }
+      x + radius < 0 || x - radius > width ||
+      y + radius < 0 || y - radius > height
+    ) continue;
 
-    ctx.globalAlpha = Math.min(1, dive * 3.5) * (0.22 + 0.78 * depth);
-    ctx.beginPath();
-    ctx.arc(px, py, radius, 0, Math.PI * 2);
-    ctx.fill();
+    circle(x, y, radius * 2);
   }
 }
