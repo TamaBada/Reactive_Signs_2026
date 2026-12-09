@@ -1,22 +1,27 @@
-// Reactive Signs 2026 — Nur Linien, ohne Punkte  (zusammengeführt)
+// Reactive Signs 2026 — Nur Linien, ohne Punkte  (POSTER-VERSION fuer VS Code)
+// Schwarz/Weiss, abstrakt, 480 x 1200 px
 //
 // Zonen (Abstand des Pointers von der Mitte, Referenz 480 x 1200 px):
 // - innerhalb R1:   Ausgangsform, kein Tiefeneffekt
-// - R1 bis R2:      Tiefeneffekt blendet ein; links: Kreise -> kürzer werdende Striche
+// - R1 bis R2:      Tiefeneffekt blendet ein; links: Kreise -> kuerzer werdende Striche
 // - jenseits R2:
-//     unten (+y)    Kreise (inkl. Tiefe) werden grösser und bleiben so
-//     oben  (-y)    jeder Strich fällt einzeln wie Laub, von seiner Position auf dem Kreis aus,
+//     unten (+y)    Kreise (inkl. Tiefe) werden groesser und bleiben so
+//     oben  (-y)    jeder Strich faellt einzeln wie Laub, von seiner Position auf dem Kreis aus,
 //                   und sammelt sich in EINEM Haufen, der am ganzen unteren Rand beginnt
-//     links (-x)    zufällige Murmurations über den ganzen Frame, jede Tiefenschicht unabhängig
+//     links (-x)    zufaellige Murmurations ueber den ganzen Frame, jede Tiefenschicht unabhaengig
 //     rechts (+x)   Striche konzentrieren sich an der ganzen rechten Seite und
 //                   streuen nach links immer mehr aus (einzelne Striche)
 //
-// Alle Striche sind einzelne, unabhängige Striche in 3 Tiefenschichten (hinten dunkel, Mitte grau, vorn weiss).
+// Alle Striche sind einzelne, unabhaengige Striche in 3 Tiefenschichten.
 
 const FORWARD_SIGN = 1;
-const STICK_LAYERS = 3; // 0 = hinten (dunkel), 1 = mitte (grau), 2 = vorn (hell/weiss)
+const STICK_LAYERS = 3; // 0 = hinten, 1 = mitte, 2 = vorn
 
-// ---------- Grösse ----------
+// ---------- Display ----------
+const PURE_BW = true;      // true = nur reines Weiss auf Schwarz, false = Graustufen fuer die Tiefe
+const MIN_LINE_PX = 2.0;   // Mindeststrichstaerke in Pixeln (Display-Aufloesung)
+
+// ---------- Groesse ----------
 const FLOWER_RADIUS = 0.24;
 const STICKS_PER_CIRCLE = 24;
 const STICKS_B = 48;
@@ -42,7 +47,7 @@ const SPIN_SPEED = 0.22;
 const DEAD_X = 0.08;
 const DEAD_Y = 0.13;
 
-// ---------- Übergang Kreis -> Striche -> Schwarm ----------
+// ---------- Uebergang Kreis -> Striche -> Schwarm ----------
 const SMOOTH_Y = 0.95;
 const CROSSFADE_END = 0.42;
 const SWARM_START = 0.52;
@@ -53,36 +58,39 @@ const FRONT_ZOOM = 1.95;
 const SIDE_SHIFT = 0.85;
 const DEPTH_SMOOTH = 0.32;
 
-// ---------- 3 Tiefenschichten der gelösten Striche ----------
+// ---------- 3 Tiefenschichten der geloesten Striche ----------
+// color = Graustufen-Variante, colorBW = reines Schwarz/Weiss
 const STICK_LAYER_CFG = [
   { speedMult: 0.62, steerLag: 1.6, angLag: 1.8, parallaxX: 0.03, parallaxY: 0.08,
-    scale: 0.92, lenMult: 0.82, strokeMult: 0.85, color: "rgba(115,122,136,0.58)" },
+    scale: 0.92, lenMult: 0.82, strokeMult: 0.85,
+    color: "rgba(115,122,136,0.58)", colorBW: "rgb(255,255,255)" },
   { speedMult: 0.95, steerLag: 2.8, angLag: 3.0, parallaxX: 0.06, parallaxY: 0.16,
-    scale: 1.0, lenMult: 1.0, strokeMult: 1.0, color: "rgba(185,192,206,0.80)" },
+    scale: 1.0, lenMult: 1.0, strokeMult: 1.0,
+    color: "rgba(185,192,206,0.80)", colorBW: "rgb(255,255,255)" },
   { speedMult: 1.38, steerLag: 4.6, angLag: 4.8, parallaxX: 0.10, parallaxY: 0.28,
-    scale: 1.08, lenMult: 1.24, strokeMult: 1.25, color: "rgba(248,250,255,0.98)" }
+    scale: 1.08, lenMult: 1.24, strokeMult: 1.25,
+    color: "rgba(248,250,255,0.98)", colorBW: "rgb(255,255,255)" }
 ];
 
-// ---------- Agenten (einzelne, unabhängige Striche) ----------
+// ---------- Agenten (einzelne, unabhaengige Striche) ----------
 const AGENT_GROUPS = 40;        // Murmuration-Gruppen pro Schicht
 const AGENT_GROUP_SIZE = 18;
 const AGENTS_PER_LAYER = AGENT_GROUPS * AGENT_GROUP_SIZE;
 const SWARM_SPEED = 0.09;
 const SWARM_STICK_LEN = 0.015;
-const STEER_GAIN = 3.0;         // Lebendigkeit der Steuerung (höher = reaktiver)
-const RIGHT_POWER = [2.0, 2.4, 2.9]; // je höher, desto dichter am rechten Rand (pro Schicht)
+const STEER_GAIN = 3.0;         // Lebendigkeit der Steuerung (hoeher = reaktiver)
+const RIGHT_POWER = [2.0, 2.4, 2.9]; // je hoeher, desto dichter am rechten Rand (pro Schicht)
 
 // ---------- Laub-Fall & Haufen ----------
-const FALL_DELAY_MAX = 8;       // Sekunden: jeder Strich beginnt zu einem zufälligen Zeitpunkt
-const FALL_START_ZONE = 0.35;   // ab diesem Fall-Gewicht dürfen Striche starten
+const FALL_DELAY_MAX = 8;       // Sekunden: jeder Strich beginnt zu einem zufaelligen Zeitpunkt
+const FALL_START_ZONE = 0.35;   // ab diesem Fall-Gewicht duerfen Striche starten
 const PILE_COLS = 96;
-const PILE_STEP = 2.2;          // Höhenzuwachs pro gelandetem Strich (in Strichstärken)
-const PILE_REPOSE = 1.6;        // Böschung: Strich rutscht zur tieferen Nachbarspalte
+const PILE_STEP = 2.2;          // Hoehenzuwachs pro gelandetem Strich (in Strichstaerken)
+const PILE_REPOSE = 1.6;        // Boeschung: Strich rutscht zur tieferen Nachbarspalte
 
-let usingPreviewCanvas = false;
 let flowerCells = [];
 
-// Tracking & Glättung
+// Tracking & Glaettung
 let smoothX = 0;
 let smoothY = 0;
 let frontX = 0, middleX = 0, backX = 0;
@@ -90,7 +98,7 @@ let frontDepth = 0, middleDepth = 0, backDepth = 0;
 let spin = 0;
 let ringTime = 0;
 
-// Zonen-Zustände (geglättet)
+// Zonen-Zustaende (geglaettet)
 let zoneDissolve = 0;     // links / rechts: Kreise -> Striche -> Schwarm
 let zoneGrow = 0;         // unten
 let zoneFall = 0;         // oben
@@ -112,33 +120,11 @@ const RY = new Float64Array(3);
 const RR = new Float64Array(3);
 
 function setup() {
-  if (typeof createPosterCanvas === "function") {
-    createPosterCanvas();
-  } else {
-    usingPreviewCanvas = true;
-    const size = getPreviewSize();
-    createCanvas(size.w, size.h);
-  }
-
+  createPosterCanvas();
   noCursor();
   background(0);
   buildFlower(MAX_RINGS);
   initAllLayerAgents();
-}
-
-function getPreviewSize() {
-  const w = Math.min(windowWidth, windowHeight / 2.5);
-  return {
-    w: Math.max(1, Math.round(w)),
-    h: Math.max(1, Math.round(w * 2.5))
-  };
-}
-
-function windowResized() {
-  if (usingPreviewCanvas) {
-    const size = getPreviewSize();
-    resizeCanvas(size.w, size.h);
-  }
 }
 
 // ---------- Helfer ----------
@@ -172,6 +158,11 @@ function lineAngleLerp(from, to, k) {
   let d = to - from;
   d = (((d + HALF_PI) % PI) + PI) % PI - HALF_PI;
   return from + d * k;
+}
+
+// Grundstrichstaerke (nie duenner als MIN_LINE_PX)
+function baseStrokeWidth() {
+  return Math.max(MIN_LINE_PX, width * 0.004);
 }
 
 // ---------- Zone des Pointers (x, y in Canvas-Pixeln) ----------
@@ -216,7 +207,7 @@ function evaluatePointerZone(x, y) {
 }
 
 // =====================================================================
-// AGENTEN: einzelne, unabhängige Striche pro Tiefenschicht
+// AGENTEN: einzelne, unabhaengige Striche pro Tiefenschicht
 // =====================================================================
 function initAllLayerAgents() {
   layerAgents = [[], [], []];
@@ -264,14 +255,14 @@ function updateLayerAgents(L, dt, t) {
     const gi = Math.floor(i / GS);
     let ax = 0, ay = 0;
 
-    // Ruhiges, zufälliges Treiben (Mitte / oben / unten)
+    // Ruhiges, zufaelliges Treiben (Mitte / oben / unten)
     if (wIdle > 0.005) {
       const calmAng = noise(i * 5.19 + L * 31, t * 0.09) * TWO_PI * 2;
       ax += wIdle * (Math.cos(calmAng) * sp * 0.65 - a.vx * 1.6);
       ay += wIdle * (Math.sin(calmAng) * sp * 0.65 - a.vy * 1.6);
     }
 
-    // LINKS: Murmuration — Gruppen mit eigenem Flugweg über den ganzen Frame,
+    // LINKS: Murmuration - Gruppen mit eigenem Flugweg ueber den ganzen Frame,
     // jede Tiefenschicht hat ihre eigenen Gruppen und Wege
     if (wM > 0.005) {
       const gSeed = L * 97 + gi * 23.7;
@@ -310,7 +301,7 @@ function updateLayerAgents(L, dt, t) {
       const alX = gCnt > 0 ? gAlX / gCnt : sp;
       const alY = gCnt > 0 ? gAlY / gCnt : 0;
 
-      // Schwarmwelle (läuft durch die Gruppe)
+      // Schwarmwelle (laeuft durch die Gruppe)
       const wavePhase = t * 1.85 + a.x * 0.008 + a.y * 0.006 + L * 1.4 + gi * 0.9;
       const waveX = Math.cos(wavePhase) * sp * 0.75;
       const waveY = Math.sin(wavePhase) * sp * 0.95;
@@ -328,7 +319,7 @@ function updateLayerAgents(L, dt, t) {
       const homeX = width * (0.955 - 0.94 * Math.pow(u, pw));
       const homeY = height * (0.03 + 0.94 * hy);
 
-      // Streuung wächst, je weiter links das Zuhause liegt
+      // Streuung waechst, je weiter links das Zuhause liegt
       const leftness = 1 - homeX / width;
       const ox = (noise(i * 1.7 + L * 11.3, t * 0.15) - 0.5) * width * (0.04 + 0.35 * leftness);
       const oy = (noise(i * 2.9 + L * 7.7, t * 0.13 + 50) - 0.5) * height * 0.10;
@@ -347,7 +338,7 @@ function updateLayerAgents(L, dt, t) {
     ax += bx * sp * 2.8;
     ay += by * sp * 2.8;
 
-    // Integration mit schichtspezifischer Trägheit
+    // Integration mit schichtspezifischer Traegheit
     a.vx += ax * dt * steerFactor;
     a.vy += ay * dt * steerFactor;
     const s2 = a.vx * a.vx + a.vy * a.vy;
@@ -383,7 +374,7 @@ function updateAgents(dt, t) {
 
 // =====================================================================
 // LAUB-FALL: Zustand pro Strich
-//   0 = noch auf dem Kreis, 1 = fällt, 2 = liegt im Haufen, 3 = startet ausserhalb (fällt nie)
+//   0 = noch auf dem Kreis, 1 = faellt, 2 = liegt im Haufen, 3 = startet ausserhalb (faellt nie)
 // =====================================================================
 function resetFall() {
   for (const cell of flowerCells) {
@@ -394,7 +385,7 @@ function resetFall() {
   fallActive = false;
 }
 
-// Haufen: Strich landet in Spalte c und rutscht bei zu steiler Böschung zur tieferen Nachbarspalte.
+// Haufen: Strich landet in Spalte c und rutscht bei zu steiler Boeschung zur tieferen Nachbarspalte.
 function landOnPile(x, inc) {
   const colW = width / PILE_COLS;
   let c = constrain(Math.floor(x / colW), 0, PILE_COLS - 1);
@@ -413,7 +404,7 @@ function landOnPile(x, inc) {
 }
 
 // =====================================================================
-// GELÖSTE STRICHE: Schwarm- und Fallzustand, getrennt nach Tiefenschicht
+// GELOESTE STRICHE: Schwarm- und Fallzustand, getrennt nach Tiefenschicht
 // =====================================================================
 function drawLayered3DSwarmSticks(ctx, baseStroke, t, dt, dirA, dirB, rings, p) {
   const dir = Math.max(dirA, dirB);
@@ -481,7 +472,7 @@ function drawLayered3DSwarmSticks(ctx, baseStroke, t, dt, dirA, dirB, rings, p) 
           cell.fT[i] += fdt;
           if (cell.fT[i] > cell.fDelay[i]) {
             if (startX > 0 && startX < width && startY < height * 0.98) {
-              // fällt von genau dieser Position auf dem Kreis los
+              // faellt von genau dieser Position auf dem Kreis los
               cell.fState[i] = 1;
               cell.fOX[i] = startX;
               cell.fOY[i] = startY;
@@ -580,8 +571,8 @@ function drawLayered3DSwarmSticks(ctx, baseStroke, t, dt, dirA, dirB, rings, p) 
   ctx.lineJoin = "round";
   for (let L = 0; L < STICK_LAYERS; L++) {
     const cfg = STICK_LAYER_CFG[L];
-    ctx.lineWidth = Math.max(0.9, baseStroke * cfg.strokeMult);
-    ctx.strokeStyle = cfg.color;
+    ctx.lineWidth = Math.max(MIN_LINE_PX, baseStroke * cfg.strokeMult);
+    ctx.strokeStyle = PURE_BW ? cfg.colorBW : cfg.color;
     ctx.stroke(layerPaths[L]);
   }
   ctx.restore();
@@ -610,7 +601,7 @@ function draw() {
   const visibleRadius = Math.hypot(width / 2, height / 2) / Math.max(baseUnit * ringScale, 8);
   const rings = Math.min(MAX_RINGS, Math.ceil((visibleRadius + SIDE_SHIFT + 2) / 0.866));
 
-  // Unabhängige Tiefenebenen
+  // Unabhaengige Tiefenebenen
   const backSpread = backDepth * backDepth * (3 - 2 * backDepth);
   const midSpread = middleDepth * middleDepth * (3 - 2 * middleDepth);
   const frontSpread = frontDepth * frontDepth * (3 - 2 * frontDepth);
@@ -638,19 +629,16 @@ function draw() {
   }
   drawFlowerLayer({ ...common, depthRot: LP[2].rot, zoom: LP[2].zoom, shift: LP[2].shift, shade: 245 });
 
-  const baseStroke = Math.max(1.1, width * 0.003);
-  drawLayered3DSwarmSticks(drawingContext, baseStroke, t, dt, dirA, dirB, rings,
+  drawLayered3DSwarmSticks(drawingContext, baseStrokeWidth(), t, dt, dirA, dirB, rings,
     { unit, baseUnit, rotation, twist, LP });
 
   blendMode(BLEND);
 }
 
 function updateTracking(dt) {
-  const tracked = typeof poster !== "undefined" ? poster?.posNormal : null;
-  const hasTracking = Number.isFinite(tracked?.x) && Number.isFinite(tracked?.y);
-
-  const rawX = hasTracking ? tracked.x : mouseX / width;
-  const rawY = hasTracking ? tracked.y : mouseY / height;
+  // Position nur ueber das Poster-Framework (nicht mouseX / mouseY)
+  const rawX = Number.isFinite(poster.posNormal.x) ? poster.posNormal.x : 0.5;
+  const rawY = Number.isFinite(poster.posNormal.y) ? poster.posNormal.y : 0.5;
 
   const targetX = dead(constrain(rawX * 2 - 1, -1, 1), DEAD_X);
   const targetY = dead(constrain(rawY * 2 - 1, -1, 1) * FORWARD_SIGN, DEAD_Y);
@@ -759,7 +747,7 @@ function drawFlowerLayer(layer) {
   const spacing = unit * zoom;
   const centerX = width / 2 + smoothX * width * CENTER_SHIFT;
   const centerY = height / 2;
-  const baseStroke = Math.max(1.1, width * 0.003);
+  const baseStroke = baseStrokeWidth();
 
   const dir = Math.max(dirA, dirB);
   const useA = dirA >= dirB;
@@ -831,7 +819,11 @@ function drawFlowerLayer(layer) {
   }
 
   const ctx = drawingContext;
-  const blue = Math.min(255, shade + 8);
+
+  // Reines Weiss bei PURE_BW, sonst die Graustufen der Tiefenschichten
+  const r = PURE_BW ? 255 : shade;
+  const b = PURE_BW ? 255 : Math.min(255, shade + 8);
+  const alphaBase = PURE_BW ? 1 : 245 / 255;
 
   ctx.save();
   ctx.lineWidth = baseStroke;
@@ -839,11 +831,11 @@ function drawFlowerLayer(layer) {
   ctx.lineJoin = "round";
 
   if (circleAlpha > 0.004) {
-    ctx.strokeStyle = `rgba(${shade},${shade},${blue},${(245 * circleAlpha) / 255})`;
+    ctx.strokeStyle = `rgba(${r},${r},${b},${alphaBase * circleAlpha})`;
     ctx.stroke(pc);
   }
   if (sticksOn && arcsIn > 0.004) {
-    ctx.strokeStyle = `rgba(${shade},${shade},${blue},${(245 * arcsIn) / 255})`;
+    ctx.strokeStyle = `rgba(${r},${r},${b},${alphaBase * arcsIn})`;
     ctx.stroke(ps);
   }
 
