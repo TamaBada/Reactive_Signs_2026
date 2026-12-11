@@ -1,5 +1,4 @@
-// Reactive Signs 2026 — "I contain multitudes"
-// Compass needles rotating around their own pivot points.
+// Reactive Signs 2026 — Kompassnadeln, die um ihren EIGENEN Mittelpunkt rotieren
 
 let needleCircles = [];
 
@@ -9,65 +8,65 @@ function setup() {
   angleMode(RADIANS);
   strokeCap(SQUARE);
 
-  // Scale factor: original design was 480 x 1200
-  // We map relative coordinates to the actual canvas size.
-  const sx = width / 480;
-  const sy = height / 1200;
-
+  // Relative Konfigurationen: x/y/r als Anteil von vw bzw. vh
+  // (Basis war 480 x 1200)
   let circleConfigs = [
     // Großer Hauptkreis (zentral)
-    { x: 240, y: 600, r: 200, count: 180, lineLen: 180 },
+    { nx: 0.50, ny: 0.50, nr: 0.42, count: 540, lineLen: 180 },
 
     // Mittlere Kreise
-    { x: 120, y: 450, r: 140, count: 120, lineLen: 130 },
-    { x: 360, y: 480, r: 130, count: 110, lineLen: 120 },
-    { x: 180, y: 780, r: 150, count: 130, lineLen: 140 },
-    { x: 380, y: 750, r: 135, count: 115, lineLen: 125 },
+    { nx: 0.25, ny: 0.375, nr: 0.29, count: 360, lineLen: 130 },
+    { nx: 0.75, ny: 0.40,  nr: 0.27, count: 330, lineLen: 120 },
+    { nx: 0.375, ny: 0.65, nr: 0.31, count: 390, lineLen: 140 },
+    { nx: 0.79, ny: 0.625, nr: 0.28, count: 345, lineLen: 125 },
 
     // Kleinere Kreise
-    { x: 80,  y: 680, r: 90,  count: 70,  lineLen: 85 },
-    { x: 400, y: 900, r: 95,  count: 75,  lineLen: 90 },
-    { x: 150, y: 950, r: 100, count: 80,  lineLen: 95 },
-    { x: 330, y: 980, r: 85,  count: 65,  lineLen: 80 },
+    { nx: 0.167, ny: 0.567, nr: 0.19, count: 210, lineLen: 85 },
+    { nx: 0.833, ny: 0.75,  nr: 0.20, count: 225, lineLen: 90 },
+    { nx: 0.3125, ny: 0.792, nr: 0.21, count: 240, lineLen: 95 },
+    { nx: 0.6875, ny: 0.817, nr: 0.18, count: 195, lineLen: 80 },
 
     // Oben
-    { x: 200, y: 250, r: 110, count: 90,  lineLen: 105 },
-    { x: 340, y: 280, r: 105, count: 85,  lineLen: 100 },
+    { nx: 0.417, ny: 0.208, nr: 0.23, count: 270, lineLen: 105 },
+    { nx: 0.708, ny: 0.233, nr: 0.22, count: 255, lineLen: 100 },
 
     // Unten (Anschnitt)
-    { x: 100, y: 1100, r: 120, count: 100, lineLen: 115 },
-    { x: 300, y: 1120, r: 110, count: 90,  lineLen: 105 },
+    { nx: 0.208, ny: 0.917, nr: 0.25, count: 300, lineLen: 115 },
+    { nx: 0.625, ny: 0.933, nr: 0.23, count: 270, lineLen: 105 },
 
     // Seitliche Überlappungen
-    { x: 30,  y: 550, r: 100, count: 80,  lineLen: 95 },
-    { x: 450, y: 580, r: 95,  count: 75,  lineLen: 90 },
+    { nx: 0.0625, ny: 0.458, nr: 0.21, count: 240, lineLen: 95 },
+    { nx: 0.9375, ny: 0.483, nr: 0.20, count: 225, lineLen: 90 },
 
     // Kleine Akzente
-    { x: 260, y: 380, r: 60,  count: 50,  lineLen: 55 },
-    { x: 120, y: 880, r: 70,  count: 55,  lineLen: 65 },
+    { nx: 0.542, ny: 0.317, nr: 0.125, count: 150, lineLen: 55 },
+    { nx: 0.25,  ny: 0.733, nr: 0.146, count: 165, lineLen: 65 },
   ];
 
+  // Basis-Breite/Höhe: Referenz war 480 x 1200
+  let baseW = 480;
+  let baseH = 1200;
+  // Skalierungsfaktor, damit das Muster in die Poster-Fläche passt
+  let scaleX = (poster.vw * 100) / baseW;
+  let scaleY = (poster.vh * 100) / baseH;
+
   for (let cfg of circleConfigs) {
+    let cx = cfg.nx * poster.vw * 100;
+    let cy = cfg.ny * poster.vh * 100;
+    let r  = cfg.nr * baseW * scaleX;
     needleCircles.push(
-      new NeedleCircle(
-        cfg.x * sx,
-        cfg.y * sy,
-        cfg.r * Math.min(sx, sy),
-        cfg.count,
-        cfg.lineLen * Math.min(sx, sy)
-      )
+      new NeedleCircle(cx, cy, r, cfg.count, cfg.lineLen * scaleX)
     );
   }
 }
 
 function draw() {
-  background(0);        // black
-  stroke(255);          // white
-  strokeWeight(1.2);
+  background(0); // schwarzer Hintergrund
+  stroke(255);   // weiße Linien
+  strokeWeight(0.5);
 
-  // Use poster.position for mouse tracking (fallback included in library)
-  const mx = poster.position.x;
-  const my = poster.position.y;
+  let mx = poster.position.x;
+  let my = poster.position.y;
 
   for (let nc of needleCircles) {
     nc.update(mx, my);
@@ -83,7 +82,6 @@ class NeedleCircle {
     this.count = count;
     this.lineLen = lineLen;
 
-    // Position of each needle's pivot (on a ring around the circle centre)
     this.pivotAngles = [];
     this.pivotPositions = [];
     this.baseAngles = [];
@@ -94,13 +92,11 @@ class NeedleCircle {
       let angle = TWO_PI * i / count;
       this.pivotAngles.push(angle);
 
-      // Pivot lies on the ring with radius = this.radius
       this.pivotPositions.push({
         x: cx + cos(angle) * radius,
         y: cy + sin(angle) * radius
       });
 
-      // Base orientation of the needle: radially outward
       this.baseAngles.push(angle);
       this.currentAngles.push(angle);
 
@@ -110,7 +106,6 @@ class NeedleCircle {
 
   update(mx, my) {
     for (let i = 0; i < this.count; i++) {
-      // Direction from pivot to mouse
       let px = this.pivotPositions[i].x;
       let py = this.pivotPositions[i].y;
 
@@ -119,23 +114,26 @@ class NeedleCircle {
       let targetAngle = atan2(dy, dx);
       let mouseDist = dist(mx, my, px, py);
 
-      // Influence based on distance (scaled to canvas size)
-      const maxDist = Math.max(width, height);
-      let influence = constrain(map(mouseDist, 0, maxDist * 0.5, 1.0, 0.1), 0.1, 1.0);
+      // Referenzdistanz relativ zur Canvas-Breite
+      let refDist = poster.vw * 100 * 1.25;
 
-      // Individual personality per needle
-      let personality = 0.3 + 0.7 * (this.lengthVariation[i] - 0.7) / 0.6;
+      let influence = constrain(
+        map(mouseDist, 0, refDist, 1.0, 0.1),
+        0.1,
+        1.0
+      );
+
+      let personality =
+        0.3 + 0.7 * (this.lengthVariation[i] - 0.7) / 0.6;
 
       let blendFactor = influence * personality * 0.9;
 
-      // Shortest angular difference between base orientation and mouse direction
       let diff = targetAngle - this.baseAngles[i];
       while (diff > PI) diff -= TWO_PI;
       while (diff < -PI) diff += TWO_PI;
 
       let target = this.baseAngles[i] + diff * blendFactor;
 
-      // Smooth interpolation
       this.currentAngles[i] = lerp(this.currentAngles[i], target, 0.15);
     }
   }
@@ -145,11 +143,9 @@ class NeedleCircle {
       let angle = this.currentAngles[i];
       let len = this.lineLen * this.lengthVariation[i];
 
-      // Pivot of the needle
       let px = this.pivotPositions[i].x;
       let py = this.pivotPositions[i].y;
 
-      // Line around its own centre: half length in both directions
       let halfLen = len * 0.5;
 
       let x1 = px - cos(angle) * halfLen;
