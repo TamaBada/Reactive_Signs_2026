@@ -1,6 +1,6 @@
 
 // "I contain multitudes" — Reactive Signs 2026
-// Interaktives Poster mit invertierten X- und Y-Achsen
+// Interaktives Poster mit rotierenden Kompassnadeln
 
 let needleCircles = [];
 
