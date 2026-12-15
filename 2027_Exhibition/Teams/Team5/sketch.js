@@ -1,6 +1,6 @@
 
 // "I contain multitudes" — Reactive Signs 2026
-// Interaktives Poster mit rotierenden Kompassnadeln
+// Interaktives Poster mit invertierten X- und Y-Achsen
 
 let needleCircles = [];
 
@@ -25,13 +25,10 @@ function setup() {
     { x: 395, y: 895, r: 95, count: 170, lineLen: 90 },
     { x: 145, y: 955, r: 100, count: 180, lineLen: 95 },
 
-    // Oben
-    { x: 195, y: 245, r: 110, count: 200, lineLen: 105 },
-    { x: 345, y: 275, r: 105, count: 190, lineLen: 100 },
-
-    // Zusätzliche Kreise oben
+    // Oben – drei organisch verteilte Kreise
     { x: 105, y: 115, r: 90, count: 170, lineLen: 95, randomPivot: true },
     { x: 335, y: 135, r: 100, count: 190, lineLen: 105, randomPivot: true },
+    { x: 210, y: 275, r: 65, count: 130, lineLen: 65, randomPivot: true },
 
     // Unten
     { x: 95, y: 1105, r: 120, count: 240, lineLen: 115 },
