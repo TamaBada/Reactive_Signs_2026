@@ -7,54 +7,52 @@ function setup() {
   strokeCap(SQUARE);
 
   let circleConfigs = [
-    // Bestehende Kreise – gleichmäßiger über die Fläche verteilt
-    { x: 130, y: 430, r: 145, count: 300, lineLen: 150 },
-    { x: 350, y: 405, r: 130, count: 260, lineLen: 120 },
-    { x: 165, y: 720, r: 150, count: 300, lineLen: 140 },
-    { x: 360, y: 705, r: 135, count: 270, lineLen: 125 },
-    { x: 70, y: 570, r: 90, count: 160, lineLen: 85 },
-    { x: 405, y: 895, r: 95, count: 170, lineLen: 90 },
-    { x: 145, y: 955, r: 100, count: 180, lineLen: 95 },
+    // Bestehende Kreise
+    { x: 345, y: 135, r: 145, count: 300, lineLen: 150 },
+    { x: 130, y: 399, r: 140, count: 280, lineLen: 130 },
+    { x: 121, y: 593, r: 130, count: 260, lineLen: 120 },
+    { x: 140, y: 160, r: 150, count: 300, lineLen: 140 },
+    { x: 354, y: 318, r: 135, count: 270, lineLen: 125 },
+    { x: 283, y: 1116, r: 90, count: 160, lineLen: 85 },
+    { x: 88, y: 981, r: 95, count: 170, lineLen: 90 },
+    { x: 223, y: 952, r: 100, count: 180, lineLen: 95 },
 
-    { x: 80, y: 170, r: 90, count: 170, lineLen: 95, randomPivot: true },
-    { x: 400, y: 170, r: 100, count: 190, lineLen: 105, randomPivot: true },
-    { x: 240, y: 300, r: 65, count: 130, lineLen: 65, randomPivot: true },
+    { x: 387, y: 873, r: 100, count: 190, lineLen: 105, randomPivot: true },
+    { x: 60, y: 60, r: 65, count: 130, lineLen: 65, randomPivot: true },
 
-    { x: 100, y: 1080, r: 120, count: 240, lineLen: 115 },
-    { x: 55, y: 805, r: 100, count: 180, lineLen: 95 },
-    { x: 425, y: 560, r: 95, count: 170, lineLen: 90 },
-    { x: 260, y: 465, r: 60, count: 110, lineLen: 55 },
-    { x: 365, y: 265, r: 110, count: 220, lineLen: 105 },
+    { x: 217, y: 736, r: 120, count: 240, lineLen: 115 },
+    { x: 93, y: 838, r: 100, count: 180, lineLen: 95 },
+    { x: 392, y: 1015, r: 95, count: 170, lineLen: 90 },
+    { x: 231, y: 511, r: 60, count: 110, lineLen: 55 },
+    { x: 378, y: 658, r: 110, count: 220, lineLen: 105 },
 
-    { x: 305, y: 1060, r: 125, count: 210, lineLen: 100 },
-    { x: 405, y: 1100, r: 85, count: 160, lineLen: 80 },
+    { x: 364, y: 493, r: 125, count: 210, lineLen: 100 },
 
-    // Kleinere Kreise
-    { x: 415, y: 320, r: 42, count: 85, lineLen: 45 },
-    { x: 55, y: 950, r: 55, count: 105, lineLen: 55 },
-    { x: 340, y: 990, r: 32, count: 70, lineLen: 38 },
+    { x: 267, y: 847, r: 42, count: 85, lineLen: 45 },
+    { x: 51, y: 712, r: 55, count: 105, lineLen: 55 },
+    { x: 288, y: 1025, r: 32, count: 70, lineLen: 38 },
 
-    // Genau vier Randkreise: Mittelpunkt exakt auf dem Rand,
-    // jeweils versetzt von der Bildschirmmitte und unterschiedlich groß.
+    // Ein Halbkreis pro Seite; Mittelpunkt liegt exakt auf dem Rand.
+    // Die Bögen zeigen jeweils nach innen. Positionen und Größen variieren.
     {
       x: 0,
-      y: 310,
+      y: 285,
       r: 110,
       count: 200,
       lineLen: 110,
       startAngle: -HALF_PI,
       endAngle: HALF_PI,
-      edgeCircle: true
+      edgeSemicircle: true
     },
     {
       x: 480,
-      y: 825,
+      y: 805,
       r: 125,
       count: 200,
       lineLen: 125,
       startAngle: HALF_PI,
       endAngle: HALF_PI + PI,
-      edgeCircle: true
+      edgeSemicircle: true
     },
     {
       x: 325,
@@ -64,7 +62,7 @@ function setup() {
       lineLen: 95,
       startAngle: 0,
       endAngle: PI,
-      edgeCircle: true
+      edgeSemicircle: true
     },
     {
       x: 155,
@@ -74,10 +72,8 @@ function setup() {
       lineLen: 115,
       startAngle: PI,
       endAngle: TWO_PI,
-      edgeCircle: true
-    },
-
-    { x: 250, y: 600, r: 75, count: 150, lineLen: 70 }
+      edgeSemicircle: true
+    }
   ];
 
   for (let cfg of circleConfigs) {
@@ -91,7 +87,7 @@ function setup() {
         cfg.randomPivot || false,
         cfg.startAngle,
         cfg.endAngle,
-        cfg.edgeCircle || false
+        cfg.edgeSemicircle || false
       )
     );
   }
@@ -110,6 +106,7 @@ function draw() {
   strokeWeight(0.5);
   noFill();
 
+  // Kamera-Tracking-Koordinaten
   const mx = poster.position.x;
   const my = poster.position.y;
 
@@ -131,17 +128,26 @@ class NeedleCircle {
     randomPivot,
     startAngle,
     endAngle,
-    edgeCircle
+    edgeSemicircle
   ) {
     this.radius = radius;
 
-    // Alle Nicht-Randkreise bleiben zu mindestens 96 % innerhalb
-    // der Leinwand (maximal 4 % des Radius dürfen überstehen).
-    if (!edgeCircle) {
-      const inset = radius * 0.96;
+    // Normale Kreise dürfen höchstens 7 % ihres Radius
+    // über die Seitenränder hinausragen.
+    if (!edgeSemicircle) {
+      const maxOvershoot = radius * 0.07;
 
-      cx = constrain(cx, inset, width - inset);
-      cy = constrain(cy, inset, height - inset);
+      cx = constrain(
+        cx,
+        radius - maxOvershoot,
+        width - radius + maxOvershoot
+      );
+
+      cy = constrain(
+        cy,
+        radius - maxOvershoot,
+        height - radius + maxOvershoot
+      );
     }
 
     this.cx = cx;
@@ -164,7 +170,10 @@ class NeedleCircle {
     for (let i = 0; i < count; i++) {
       let angle;
 
-      if (startAngle !== undefined && endAngle !== undefined) {
+      if (
+        startAngle !== undefined &&
+        endAngle !== undefined
+      ) {
         angle =
           startAngle +
           (endAngle - startAngle) * i / (count - 1);
@@ -181,8 +190,13 @@ class NeedleCircle {
 
       this.baseAngles.push(angle);
       this.currentAngles.push(angle);
+
       this.lengthVariation.push(random(0.7, 1.3));
-      this.pivotOffsets.push(randomPivot ? random(0.2, 0.8) : 0.5);
+
+      this.pivotOffsets.push(
+        randomPivot ? random(0.2, 0.8) : 0.5
+      );
+
       this.depthFactors.push(random(0.65, 1.35));
     }
   }
@@ -226,11 +240,17 @@ class NeedleCircle {
 
       let depth = this.depthFactors[i];
 
-      let perspectiveX = normalizedX * localY * 0.28 * depth;
-      let perspectiveY = normalizedY * localX * 0.28 * depth;
+      let perspectiveX =
+        normalizedX * localY * 0.28 * depth;
 
-      let parallaxAngle = perspectiveX - perspectiveY;
-      let spatialAngle = trackingAngle + parallaxAngle;
+      let perspectiveY =
+        normalizedY * localX * 0.28 * depth;
+
+      let parallaxAngle =
+        perspectiveX - perspectiveY;
+
+      let spatialAngle =
+        trackingAngle + parallaxAngle;
 
       let target =
         this.baseAngles[i] +
@@ -252,6 +272,7 @@ class NeedleCircle {
 
       let px = this.pivotPositions[i].x;
       let py = this.pivotPositions[i].y;
+
       let offset = this.pivotOffsets[i];
 
       let startDist = -offset * len;
