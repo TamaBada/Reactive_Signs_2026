@@ -7,33 +7,36 @@ function setup() {
   strokeCap(SQUARE);
 
   let circleConfigs = [
-    // Bestehende Kreise
-    { x: 345, y: 135, r: 145, count: 300, lineLen: 150 },
-    { x: 130, y: 399, r: 140, count: 280, lineLen: 130 },
-    { x: 121, y: 593, r: 130, count: 260, lineLen: 120 },
-    { x: 140, y: 160, r: 150, count: 300, lineLen: 140 },
-    { x: 354, y: 318, r: 135, count: 270, lineLen: 125 },
-    { x: 283, y: 1116, r: 90, count: 160, lineLen: 85 },
-    { x: 88, y: 981, r: 95, count: 170, lineLen: 90 },
-    { x: 223, y: 952, r: 100, count: 180, lineLen: 95 },
+    // Bestehende Kreise (Nadelanzahl reduziert)
+    { x: 345, y: 135, r: 145, count: 180, lineLen: 150 },
+    { x: 130, y: 399, r: 140, count: 165, lineLen: 130 },
+    { x: 121, y: 593, r: 130, count: 155, lineLen: 120 },
+    { x: 140, y: 160, r: 150, count: 180, lineLen: 140 },
+    { x: 354, y: 318, r: 135, count: 160, lineLen: 125 },
+    { x: 283, y: 1116, r: 90, count: 95, lineLen: 85 },
+    { x: 88, y: 981, r: 95, count: 100, lineLen: 90 },
+    { x: 223, y: 952, r: 100, count: 105, lineLen: 95 },
 
-    { x: 387, y: 873, r: 100, count: 190, lineLen: 105, randomPivot: true },
-    { x: 60, y: 60, r: 65, count: 130, lineLen: 65, randomPivot: true },
+    { x: 387, y: 873, r: 100, count: 115, lineLen: 105, randomPivot: true },
+    { x: 60, y: 60, r: 65, count: 80, lineLen: 65, randomPivot: true },
 
-    { x: 217, y: 736, r: 120, count: 240, lineLen: 115 },
-    { x: 93, y: 838, r: 100, count: 180, lineLen: 95 },
-    { x: 392, y: 1015, r: 95, count: 170, lineLen: 90 },
-    { x: 231, y: 511, r: 60, count: 110, lineLen: 55 },
-    { x: 378, y: 658, r: 110, count: 220, lineLen: 105 },
+    { x: 217, y: 736, r: 120, count: 145, lineLen: 115 },
+    { x: 93, y: 838, r: 100, count: 105, lineLen: 95 },
+    { x: 392, y: 1015, r: 95, count: 100, lineLen: 90 },
+    { x: 231, y: 511, r: 60, count: 65, lineLen: 55 },
+    { x: 378, y: 658, r: 110, count: 130, lineLen: 105 },
 
-    { x: 364, y: 493, r: 125, count: 210, lineLen: 100 },
+    { x: 364, y: 493, r: 125, count: 125, lineLen: 100 },
 
-    { x: 267, y: 847, r: 42, count: 85, lineLen: 45 },
-    { x: 51, y: 712, r: 55, count: 105, lineLen: 55 },
-    { x: 288, y: 1025, r: 32, count: 70, lineLen: 38 },
+    // Entfernt: kleine Kreise (r 42 bei 267/847 und r 32 bei 288/1025)
+    { x: 51, y: 712, r: 55, count: 60, lineLen: 55 },
 
-    // Ein Halbkreis pro Seite; Mittelpunkt liegt exakt auf dem Rand.
-    // Die Bögen zeigen jeweils nach innen. Positionen und Größen variieren.
+    // Ein Halbkreis pro Seite.
+    // Der Mittelpunkt liegt immer EXAKT auf dem äussersten Rand
+    // (0, width, 0, height) – es ist also genau die Hälfte sichtbar.
+    // Die Bögen zeigen jeweils nach innen.
+
+    // Linker Rand: Bogen nach rechts
     {
       x: 0,
       y: 285,
@@ -44,8 +47,9 @@ function setup() {
       endAngle: HALF_PI,
       edgeSemicircle: true
     },
+    // Rechter Rand: Bogen nach links
     {
-      x: 480,
+      x: width,
       y: 805,
       r: 125,
       count: 200,
@@ -54,6 +58,7 @@ function setup() {
       endAngle: HALF_PI + PI,
       edgeSemicircle: true
     },
+    // Oberer Rand: Bogen nach unten
     {
       x: 325,
       y: 0,
@@ -64,9 +69,10 @@ function setup() {
       endAngle: PI,
       edgeSemicircle: true
     },
+    // Unterer Rand: Bogen nach oben
     {
       x: 155,
-      y: 1200,
+      y: height,
       r: 115,
       count: 200,
       lineLen: 115,
@@ -134,6 +140,7 @@ class NeedleCircle {
 
     // Normale Kreise dürfen höchstens 7 % ihres Radius
     // über die Seitenränder hinausragen.
+    // Halbkreise werden NICHT verschoben: Mittelpunkt bleibt auf dem Rand.
     if (!edgeSemicircle) {
       const maxOvershoot = radius * 0.07;
 
