@@ -27,6 +27,7 @@ function setup() {
     { x: 365, y: 265, r: 110, count: 220, lineLen: 105 },
 
     { x: 305, y: 1060, r: 125, count: 210, lineLen: 100 },
+    { x: 405, y: 1100, r: 85, count: 160, lineLen: 80 },
 
     // Kleinere Kreise
     { x: 415, y: 320, r: 42, count: 85, lineLen: 45 },
