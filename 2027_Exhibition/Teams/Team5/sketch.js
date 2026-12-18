@@ -64,9 +64,9 @@ function draw() {
   push();
   scale(width / 480, height / 1200);
 
-  // Version A: invertiert (Kamera verkehrt herum installiert)
-  const x = (1 - constrain(poster.posNormal.x, 0, 1)) * 480;
-  const y = (1 - constrain(poster.posNormal.y, 0, 1)) * 1200;
+  // Version B: nicht invertiert (Kamera richtig herum installiert)
+  const x = constrain(poster.posNormal.x, 0, 1) * 480;
+  const y = constrain(poster.posNormal.y, 0, 1) * 1200;
 
   for (let nc of needleCircles) {
     nc.update(x, y);
